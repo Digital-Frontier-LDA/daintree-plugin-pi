@@ -1,0 +1,17 @@
+{
+  "name": "digitalfrontier-daintree-plugin-pi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Daintree plugin that registers the Pi coding agent (pi.dev) as a first-class agent.",
+  "scripts": {
+    "validate": "daintree-plugin validate",
+    "package": "daintree-plugin package",
+    "package:fallback": "rm -f digitalfrontier.pi-0.1.0.dntr && zip -X -9 digitalfrontier.pi-0.1.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE",
+    "install:plugin": "daintree-plugin install ./digitalfrontier.pi-0.1.0.dntr",
+    "dev": "daintree-plugin dev"
+  },
+  "devDependencies": {
+    "daintree-plugin": "^0.1.0"
+  }
+}

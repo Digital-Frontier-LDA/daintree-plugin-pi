@@ -1,0 +1,75 @@
+---
+description: How to drive the Pi coding agent (pi.dev) from the command line — headless one-shot runs, session resume, models, and MCP.
+---
+
+# Operating Pi
+
+Pi is a terminal AI coding agent (like Claude Code) with built-in `read`, `bash`,
+`edit` and `write` tools. Its CLI binary is `pi`. Use it to delegate self-contained
+coding tasks; it runs to completion and reports results in its output.
+
+## One-shot (headless) runs — preferred for automation
+
+```bash
+pi -p "Fix the failing test in src/foo.test.ts"
+pi -p --model "anthropic/claude-sonnet-4-5" "Refactor the auth module"
+pi -p --provider openai --model gpt-4o "Summarize this repo's architecture"
+pi -p -- "A prompt that starts with a dash"   # -- ends option parsing
+pi -p @README.md "Turn this into a checklist"  # @paths attach files
+```
+
+- `-p` / `--print` processes the prompt and exits; no interactive session.
+- Exit status 0 on success; the final assistant message is the last output.
+- `--model` takes `provider/model` (or a fuzzy pattern); `pi --list-models` shows
+  what is configured. `--provider` restricts which provider a pattern may match.
+- `--thinking <level>` sets the reasoning level (off|minimal|low|medium|high|xhigh|max).
+- `--no-session` keeps the run from being saved; `--no-tools` disables all tools.
+- `--approve` trusts project-local Pi resources (`.pi/`) for the run; `--no-approve`
+  ignores them. Project folders with `.pi` resources ask for trust otherwise.
+
+## Interactive sessions (PTY work, or long tasks you may return to)
+
+```bash
+pi                      # new interactive session in the current directory
+pi "initial prompt"     # interactive with a first message
+pi --continue           # reopen the most recent session for this directory
+pi --resume             # interactive session picker
+pi --session <id>       # open a session by full/partial id or file path
+pi --fork <id>          # fork a session into a new one in this directory
+```
+
+On exit Pi prints the resume hint:
+
+```
+To resume this session:
+pi --session <session-id>
+```
+
+## Sessions
+
+- Stored under `~/.pi/agent/sessions/<cwd-slug>/` as JSONL files; each records its
+  working directory and never changes it. `--session-id <id>` opens the directory's
+  existing session with that id, creating it otherwise (stable id across relaunches).
+- `/session` inside a session shows file, id, message count, tokens and cost.
+- Sessions compact automatically near the model's context limit (history summarized,
+  original entries retained).
+
+## Auth and configuration
+
+- User config lives in `~/.pi/agent/` (`settings.json`, `models.json`, `mcp.json`,
+  `auth.json`). Project config lives in `.pi/` and loads only after the folder is
+  trusted.
+- Provider API keys come from environment variables (e.g. `ANTHROPIC_API_KEY`) or
+  `pi auth <command>` (login, print-api-key, readiness check).
+- `pi mcp add <name> -- <command>…` adds a stdio MCP server (user-level; `--local`
+  for the project); `pi mcp list` shows connection state and tools. `/mcp` inside a
+  session manages connections live.
+
+## Gotchas
+
+- Pi does not prompt for per-tool approval: with the permissions of the launching
+  user it edits and runs things without asking. Run untrusted work isolated.
+- `pi -p` runs use the configured model's normal allocation; pick small/cheap models
+  for throwaway tasks.
+- A session cannot follow a moved project folder; opening it from another directory
+  asks whether to continue there or fork.
