@@ -1,0 +1,63 @@
+{
+  "$schema": "https://raw.githubusercontent.com/daintreehq/daintree/develop/schemas/plugin.schema.json",
+  "name": "digitalfrontier.pi",
+  "version": "0.1.0",
+  "displayName": "Pi",
+  "description": "Registers the Pi coding agent CLI (pi.dev) as a first-class Daintree agent: named launch, live state detection, session resume, context injection, first-prompt forms and off-PATH discovery.",
+  "tagline": "Run the Pi coding agent as a first-class Daintree agent.",
+  "category": "ai",
+  "authors": [{ "name": "Digital Frontier" }],
+  "engines": { "daintree": ">=0.50.0" },
+  "capabilities": ["agent:register"],
+  "contributes": {
+    "agents": [
+      {
+        "id": "pi",
+        "name": "Pi",
+        "command": "pi",
+        "args": ["--tui-mode", "regular"],
+        "color": "#F09082",
+        "iconId": "./icons/pi.svg",
+        "supportsContextInjection": true,
+        "packages": { "npm": "@earendil-works/pi-coding-agent" },
+        "nativePaths": ["~/.pi/agent/bin/pi", "%USERPROFILE%\\.pi\\agent\\bin\\pi"],
+        "executableNames": ["pi"],
+        "detection": {
+          "primaryPatterns": [
+            "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\\s+Working\\b",
+            "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\\s+(?:Retrying|Compacting|Auto-compacting|Summarizing)"
+          ],
+          "bootCompletePatterns": [
+            "Press ctrl\\+o to show full startup help",
+            "Pi can explain its own features"
+          ],
+          "promptPatterns": ["^\\s*\\d+(?:\\.\\d+)?%/\\S+"],
+          "promptConfidence": 0.7,
+          "completionPatterns": ["^↑\\d+(?:\\.\\d+)?k?\\s+↓\\d+(?:\\.\\d+)?k?.*\\$\\d+\\.\\d+"],
+          "completionConfidence": 0.85,
+          "scanLineCount": 10
+        },
+        "resume": {
+          "kind": "session-id",
+          "args": ["--session", "{sessionId}"],
+          "assignSessionIdArgs": ["--session-id", "{sessionId}"],
+          "sessionIdPattern": "pi --session (\\S+)",
+          "quitCommand": "/quit",
+          "resumeLatestArgs": ["--continue"]
+        },
+        "initialPromptForm": {
+          "interactive": { "args": ["{prompt}"] },
+          "headless": { "args": ["--print", "{prompt}"], "caveat": "exits-after-reply" }
+        }
+      }
+    ],
+    "skills": [
+      {
+        "id": "operating-pi",
+        "name": "Operating Pi",
+        "path": "./skills/operating-pi.md",
+        "triggers": ["pi", "pi agent", "pi coding agent", "run pi", "pi.dev", "earendil"]
+      }
+    ]
+  }
+}
