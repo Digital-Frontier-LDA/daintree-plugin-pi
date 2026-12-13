@@ -19,13 +19,24 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 | `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns were captured from a live pi 1.9.0 TUI. |
 | `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
 | `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi "…"`) interactively, or via `--print` headless (marked *exits-after-reply*). |
+| `inputLine` → `pi-editor` (0.2.0, Daintree ≥ 0.55.0 / #18491) | Daintree reads pi's editor line — the typed text and drawn cursor — directly from the terminal, so the composer mirrors what pi sees while you type. |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
 | `iconId` | Ships pi.dev's logo (`icons/pi.svg`); Daintree renders it as a mask tinted with the agent colour `#F09082`. |
 | `contributes.skills` → `operating-pi` | Teaches the other agents in your terminals how to drive pi from the shell (`pi -p`, sessions, models, MCP). |
 
+## Compatibility matrix
+
+| Daintree host | Plugin release | Notes |
+| --- | --- | --- |
+| 0.50.0 – 0.54.0 | **0.1.0** | The v0.54.0 manifest schema is strict (`additionalProperties: false`) and does not know `inputLine`, so 0.1.0 stays the ceiling for these hosts. |
+| ≥ 0.55.0 / develop with [daintreehq/daintree#18491](https://github.com/daintreehq/daintree/pull/18491) (`49a3d821`) | **0.2.0** | Adds `contributes.agents[0].inputLine = { reader: "pi-editor" }` — Daintree reads pi's editor line (typed text + cursor) directly instead of scraping scrollback. `engines.daintree: ">=0.55.0"` makes the host reject 0.2.0 pre-#18491 instead of installing a manifest it can't parse. |
+
+0.2.0 pairs with **Pi 1.10.0+**, whose editor defaults to `editorPaddingX: 0` (the reader depends on text starting at column 0) and draws its own cursor — both are requirements of the `pi-editor` reader.
+
 ## Requirements
 
-- Daintree **≥ 0.50.0** (`engines.daintree` enforces it; older hosts reject the manifest).
+- Plugin **0.1.0**: Daintree **≥ 0.50.0** (enforced by `engines.daintree`; older hosts reject the manifest).
+- Plugin **0.2.0**: Daintree **≥ 0.55.0** (needs the #18491 `inputLine` schema; older hosts reject it) and Pi **≥ 1.10.0**.
 - The Pi CLI installed and authenticated — `curl -fsSL https://pi.dev/install.sh | sh`
   or `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`, then
   `pi auth` / provider env vars. Node ≥ 22.19.
@@ -36,7 +47,7 @@ Dev loop (from this directory, with Daintree running):
 
 ```bash
 npm install
-npm run package      # → digitalfrontier.pi-0.1.0.dntr
+npm run package      # → digitalfrontier.pi-0.2.0.dntr
 npm run install:plugin   # loads it into the running Daintree
 # or iterate with hot reload:
 npm run dev
@@ -48,7 +59,7 @@ the CLI catches up use `npm run package:fallback` — it zips exactly the files 
 packager would ship (`.dntr` is a plain zip; the host validates the manifest at
 install time and is the authoritative gate).
 
-Or install `digitalfrontier.pi-0.1.0.dntr` from the plugin manager
+Or install `digitalfrontier.pi-0.2.0.dntr` from the plugin manager
 (Settings → Plugins → Install plugin → Install from file).
 
 The install confirms the `agent:register` capability — the only thing this plugin
@@ -62,15 +73,15 @@ Pi is already available on npm as `@earendil-works/pi-coding-agent`. The plugin 
 1. Build the archive from this directory. Use the same fallback packaging file list until the npm packager supports all manifest fields:
 
    ```sh
-   zip -q -X -9 -FS digitalfrontier.pi-0.1.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE
-   unzip -t digitalfrontier.pi-0.1.0.dntr
-   shasum -a 256 digitalfrontier.pi-0.1.0.dntr > SHA256SUMS
+   zip -q -X -9 -FS digitalfrontier.pi-0.2.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE
+   unzip -t digitalfrontier.pi-0.2.0.dntr
+   shasum -a 256 digitalfrontier.pi-0.2.0.dntr > SHA256SUMS
    shasum -a 256 -c SHA256SUMS
    ```
 
-2. Publish the exact archive and `SHA256SUMS` as assets on a `v0.1.0` GitHub release. The release repository must be public so Daintree can fetch it without credentials. If this repository stays private, use a public distribution repository with the plugin manifest, icon, skill, README, and license.
+2. Publish the exact archive and `SHA256SUMS` as assets on a `v0.2.0` GitHub release (alongside the `v0.1.0` asset, which stays for Daintree 0.50.0–0.54.0). The release repository must be public so Daintree can fetch it without credentials. If this repository stays private, use a public distribution repository with the plugin manifest, icon, skill, README, and license.
 3. Install from the versioned release URL in Daintree. Verify that Pi appears in the agent picker, starts with the Pi icon, and can resume the same session.
-4. Open a PR to Daintree's `develop` branch adding an entry to `plugins/catalog.json`. Copy `id: digitalfrontier.pi`, `version: 0.1.0`, and `capabilities: ["agent:register"]` from the archive manifest. Set `repo` to the public distribution repository, `url` to the versioned `.dntr` asset, and `sha256` to the digest of the published bytes. [Daintree listing guide](https://github.com/daintreehq/daintree/blob/develop/plugins/README.md#proposing-a-listing)
+4. Open a PR to Daintree's `develop` branch adding an entry to `plugins/catalog.json`. Copy `id: digitalfrontier.pi`, `version: 0.2.0`, and `capabilities: ["agent:register"]` from the archive manifest. Set `repo` to the public distribution repository, `url` to the versioned `.dntr` asset, and `sha256` to the digest of the published bytes. [Daintree listing guide](https://github.com/daintreehq/daintree/blob/develop/plugins/README.md#proposing-a-listing)
 
 ## Known limits (plugin tier, by design)
 
