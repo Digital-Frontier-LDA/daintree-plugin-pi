@@ -1,13 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/daintreehq/daintree/develop/schemas/plugin.schema.json",
   "name": "digitalfrontier.pi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Pi",
   "description": "Registers the Pi coding agent CLI (pi.dev) as a first-class Daintree agent: named launch, live state detection, session resume, context injection, first-prompt forms and off-PATH discovery.",
   "tagline": "Run the Pi coding agent as a first-class Daintree agent.",
   "category": "ai",
   "authors": [{ "name": "Digital Frontier" }],
-  "engines": { "daintree": ">=0.50.0" },
+  "engines": { "daintree": ">=0.55.0" },
   "capabilities": ["agent:register"],
   "contributes": {
     "agents": [
@@ -48,7 +48,8 @@
         "initialPromptForm": {
           "interactive": { "args": ["{prompt}"] },
           "headless": { "args": ["--print", "{prompt}"], "caveat": "exits-after-reply" }
-        }
+        },
+        "inputLine": { "reader": "pi-editor" }
       }
     ],
     "skills": [
