@@ -102,7 +102,7 @@ test(
   { skip: schemaPresent('pr18491') ? false : `schema snapshot missing: ${SCHEMA_PATHS.pr18491}` },
   () => {
     const schema = loadSchema('pr18491');
-    const agentSchema = schema.contributes.agents.items;
+    const agentSchema = schema.properties.contributes.properties.agents.items;
     assert.equal(agentSchema.additionalProperties, false, '#18491 agent schema must be strict');
     assert.ok(
       agentSchema.properties.inputLine?.properties.reader?.enum?.includes('pi-editor'),
@@ -118,7 +118,7 @@ test(
   { skip: schemaPresent('v0540') ? false : `schema snapshot missing: ${SCHEMA_PATHS.v0540}` },
   () => {
     const schema = loadSchema('v0540');
-    const agentSchema = schema.contributes.agents.items;
+    const agentSchema = schema.properties.contributes.properties.agents.items;
     assert.equal(agentSchema.additionalProperties, false, 'v0.54.0 agent schema must be strict');
     assert.ok(
       !('inputLine' in agentSchema.properties),
