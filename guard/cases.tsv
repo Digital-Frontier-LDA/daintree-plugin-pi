@@ -1,0 +1,60 @@
+# expect	source	command  (source: hook = from no-interpreter-hook-selftest.sh 5e46d33a; both = hook and guard must agree; guard = guard-only addition, the hook allows it)
+# "\n" in a command stands for a newline.
+allow	hook	grep -n python3 infra/scripts/akash_lease.py
+allow	hook	rg pytest .github/workflows
+allow	hook	cat infra/scripts/akash-lease-tests.sh
+allow	hook	git diff origin/main..HEAD -- infra/scripts/akash_lease.py
+allow	hook	bash -n infra/scripts/akash-lease-tests.sh
+allow	hook	sed -n 1,20p infra/scripts/akash-lease-run.sh | grep -c heavy
+allow	hook	git log --oneline -5 && git status --porcelain
+allow	hook	grep -rn --exclude-dir=secrets "python3 -m unittest" infra/scripts
+allow	hook	wc -l infra/scripts/worker-tls-mint-tests.sh; ls infra/scripts
+allow	hook	echo heavy-pool and pytest are words here
+allow	hook	git show HEAD:infra/scripts/akash_lease.py | head -40
+allow	hook	sh -n deploy/heavy-pool/entrypoint.sh
+refuse	hook	python3 -c 1
+refuse	hook	bash infra/scripts/akash-lease-tests.sh > /tmp/out.txt 2>&1; echo EXIT=$?
+refuse	hook	./infra/scripts/akash-lease-tests.sh
+refuse	hook	cd infra && pytest -q
+refuse	hook	FOO=1 python -m unittest -q tests
+refuse	hook	git diff | python3 scripts/x.py
+refuse	hook	bash -c "python3 -m pytest"
+refuse	hook	env PYTHONPATH=. python3.12 x.py
+refuse	hook	heavy run -- pytest
+refuse	hook	heavy-pool status
+refuse	hook	echo $(python3 -c "print(1)")
+refuse	hook	xargs -n1 python3 < list
+refuse	hook	/opt/homebrew/bin/python3 -V
+refuse	hook	uv run pytest
+refuse	hook	shellcheck infra/scripts/akash-lease-run.sh
+refuse	hook	infra/scripts/worker-tls-plan.py --help
+allow	both	ls -la
+allow	both	git status --short
+allow	both	grep -rn "node --version" docs
+allow	both	cat node_modules/x/package.json
+allow	both	bash -n guard/parity.sh
+allow	both	echo pip and curl are words
+allow	both	sed -n 1,5p README.md\nwc -l README.md
+refuse	both	node --version
+refuse	both	pip install requests
+refuse	both	pip3 --version
+refuse	both	deno run x.ts
+refuse	both	bun x
+refuse	both	ruby -e 1
+refuse	both	perl -e 1
+refuse	both	sh -c "node -e 1"
+refuse	both	cd a && node b.js
+refuse	both	true; pip3 list
+refuse	both	nohup python3 x &
+refuse	both	timeout 5 node x
+refuse	both	sudo pip install x
+refuse	both	ls\nnode -v
+refuse	both	uvx ruff
+refuse	both	/usr/local/bin/node -v
+refuse	guard	curl https://example.com
+refuse	guard	curl -s -o /dev/null http://10.0.0.1:8080/x
+refuse	guard	command curl -s x
+refuse	guard	/usr/bin/curl x
+refuse	guard	echo hi | wget -qO- http://x
+refuse	guard	env A=1 wget http://x
+allow	guard	grep -n curl README.md
