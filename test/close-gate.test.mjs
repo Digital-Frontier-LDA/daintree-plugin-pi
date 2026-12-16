@@ -6,11 +6,11 @@ import { closeGate } from "../tools/close-gate.mjs";
 const ID = "pi-abcd";
 const ok = () => ({
   terminalId: ID,
-  launchedIds: [ID],
+  launched: [{ terminalId: ID, incarnation: 0 }],
   ownedIds: [ID],
   lastSentToken: "tok-2",
-  status: { agentState: "waiting", lastHandback: { report: "done", submissionToken: "tok-2" } },
-  pending: { question: false, approval: false, queuedInput: false, typedInput: false, decisions: false, driverClaim: false },
+  status: { agentState: "waiting", agentIncarnation: 0, lastHandback: { report: "done", submissionToken: "tok-2" } },
+  pending: { unresolvedWork: false, question: false, approval: false, queuedInput: false, typedInput: false, decisions: false, driverClaim: false },
   reads: [{ editorBlank: true, screen: "S" }, { editorBlank: true, screen: "S" }],
 });
 const refusal = (mut) => { const f = ok(); mut(f); return closeGate(f); };
@@ -21,8 +21,10 @@ test("finished and own: close through the ownership-enforcing route", () => {
 
 const CASES = [
   // ownership
-  ["not-own-launch", (f) => { f.launchedIds = ["pi-other"]; }],
-  ["not-own-launch", (f) => { delete f.launchedIds; }],
+  ["not-own-launch", (f) => { f.launched = [{ terminalId: "pi-other", incarnation: 0 }]; }],
+  ["not-own-launch", (f) => { delete f.launched; }],
+  ["incarnation-mismatch", (f) => { f.status.agentIncarnation = 1; }],
+  ["incarnation-mismatch", (f) => { delete f.launched[0].incarnation; }],
   ["not-in-owned-list", (f) => { f.ownedIds = []; }],
   ["not-in-owned-list", (f) => { f.ownedIds = undefined; }],
   ["no-terminal-id", (f) => { f.terminalId = ""; }],
@@ -33,6 +35,7 @@ const CASES = [
   ["handback-not-latest", (f) => { delete f.lastSentToken; }],
   ["working", (f) => { f.status.agentState = "working"; }],
   ["state-not-settled", (f) => { f.status.agentState = "idle"; }],
+  ["pending:unresolvedWork", (f) => { f.pending.unresolvedWork = true; }],
   ["pending:question", (f) => { f.pending.question = true; }],
   ["pending:approval", (f) => { f.pending.approval = true; }],
   ["pending:queuedInput", (f) => { f.pending.queuedInput = true; }],
@@ -51,7 +54,7 @@ for (const [reason, mut] of CASES) {
 }
 
 test("a finished pane that isn't yours is refused, and so is your unfinished one", () => {
-  assert.equal(refusal((f) => { f.launchedIds = []; f.ownedIds = []; }).close, false);
+  assert.equal(refusal((f) => { f.launched = []; f.ownedIds = []; }).close, false);
   assert.equal(refusal((f) => { delete f.status.lastHandback; }).close, false);
 });
 
@@ -60,5 +63,6 @@ test("the skill states both halves and the ownership-enforcing route", () => {
   assert.match(skill, /both finished and yours/);
   assert.match(skill, /terminal\.closeOwned/);
   assert.match(skill, /submissionToken/);
+  assert.match(skill, /incarnation/);
   assert.match(skill, /Never\s+retry a refused close/);
 });

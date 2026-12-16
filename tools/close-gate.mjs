@@ -3,15 +3,20 @@
 // Pure function over facts the caller already read; returns the first refusal.
 // Documented in skills/operating-pi.md. Not shipped in the .dntr.
 
-const PENDING = ["question", "approval", "queuedInput", "typedInput", "decisions", "driverClaim"];
+const PENDING = ["unresolvedWork", "question", "approval", "queuedInput", "typedInput", "decisions", "driverClaim"];
 
 export function closeGate(f) {
   if (!f || typeof f.terminalId !== "string" || f.terminalId === "") return refuse("no-terminal-id");
   // Ownership: positive evidence for this exact id, from both sources.
-  if (!Array.isArray(f.launchedIds) || !f.launchedIds.includes(f.terminalId)) return refuse("not-own-launch");
-  if (!Array.isArray(f.ownedIds) || !f.ownedIds.includes(f.terminalId)) return refuse("not-in-owned-list");
-  // Completion: a saved done handback answering the latest send.
+  // launched: [{ terminalId, incarnation }] recorded from this session's own
+  // agent.launch results; the pane's current incarnation must be that one.
   const s = f.status ?? {};
+  if (!Array.isArray(f.launched)) return refuse("not-own-launch");
+  const mine = f.launched.find((l) => l && l.terminalId === f.terminalId);
+  if (!mine) return refuse("not-own-launch");
+  if (!Number.isInteger(mine.incarnation) || s.agentIncarnation !== mine.incarnation) return refuse("incarnation-mismatch");
+  if (!Array.isArray(f.ownedIds) || !f.ownedIds.includes(f.terminalId)) return refuse("not-in-owned-list");
+  // Completion: a saved done handback answering the latest assignment.
   const h = s.lastHandback;
   if (!h) return refuse("no-handback");
   if (h.report !== "done") return refuse("handback-not-done");

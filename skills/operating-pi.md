@@ -77,14 +77,18 @@ pi --session <session-id>
   required; failing either one keeps the pane open. `tools/close-gate.mjs` in the
   plugin repo is the tested reference for this rule.
   - *Yours:* this conversation's own `agent.launch` returned this exact panel id,
-    and the id is in `terminal.list({ owned: true })` read just before closing.
-    Close it through the ownership-enforcing route (`terminal.closeOwned`). Don't
+    you recorded its incarnation then, `terminal.getStatus` still shows that
+    `agentIncarnation`, and the id is in `terminal.list({ owned: true })` read
+    just before closing.
+    Close it only through the ownership-enforcing route (`terminal.closeOwned`),
+    never a route that can close other sessions' panes. Don't
     rely on a refusal to stop you: a Help Assistant's `terminal.close` can close a
     panel it doesn't own when confirmations are off.
   - *Finished:* `terminal.getStatus` shows a saved `lastHandback` with
-    `report: "done"` whose `submissionToken` matches your latest send to that
-    pane; the agent isn't working; nothing is pending (no question, approval,
-    queued or typed input, Decisions item or Driver claim); and two screen reads a
+    `report: "done"` whose `submissionToken` matches the latest assignment you
+    sent or queued to that pane; the agent isn't working; nothing is pending (no
+    unresolved work, question, approval, queued or typed input, Decisions item or
+    Driver claim); and two screen reads a
     few seconds apart both show the rows between the two lowest rules blank and
     are otherwise unchanged.
   - Anything ambiguous, or a refused close, goes to the person's review. Never
