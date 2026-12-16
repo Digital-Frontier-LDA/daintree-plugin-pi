@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Daintree plugin that registers the Pi coding agent (pi.dev) as a first-class agent.",
   "scripts": {
+    "test": "node --test test/*.test.mjs",
     "validate": "daintree-plugin validate",
     "package": "daintree-plugin package",
     "package:fallback": "rm -f digitalfrontier.pi-0.1.0.dntr && zip -X -9 digitalfrontier.pi-0.1.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE",

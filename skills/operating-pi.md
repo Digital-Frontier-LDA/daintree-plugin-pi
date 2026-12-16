@@ -65,6 +65,32 @@ pi --session <session-id>
   for the project); `pi mcp list` shows connection state and tools. `/mcp` inside a
   session manages connections live.
 
+## Running Pi as a Daintree worker
+
+- Daintree tracks a Pi pane through this plugin's `detection` block: the spinner
+  line means working, the context footer before the first reply means a prompt, and
+  the `↑… ↓… $…` usage footer after a reply means completed. None of these says
+  whether the editor is empty: the footer stays on screen while a draft is typed.
+- Daintree 0.54.0 reads Pi's editor as `inputLine: unknown`, always. Treat a done
+  handback as proof the marker printed, not that the pane is idle.
+- **The launcher closes its own Pi pane** once the handback is saved: read the
+  screen twice, a few seconds apart, and close only when both reads show the rows
+  between the two lowest rules blank, nothing working, and nothing changed. Then
+  `terminal.close` and confirm the process exited. Only the launcher can close it;
+  every other session gets `RESOURCE_NOT_OWNED`, by design.
+- Pi panes another session launched and can no longer close go to the person:
+  from the Daintree release after 0.54.0, the Global Assistant can hand them to
+  Canopy's Trash review (`host.reviewTrash`, daintreehq/daintree#18496), where the
+  person ticks and trashes them. An Assistant close of a Pi pane stays refused.
+- Do not pass `--continue`, `--session` or `--session-id` in a Daintree launch's
+  flags: Daintree already adds `--session-id <uuid>` to every Pi launch, and Pi
+  fails to start with the pair. Resume through Daintree's own session resume instead.
+- This plugin declares no `promptHintPatterns`. Daintree matches a hint against
+  the last screen lines even when the editor holds a draft, and nothing outside
+  Pi's editor differs between a blank editor and a draft, so any hint would report
+  a drafting pane as waiting on an empty prompt. `test/detection.test.mjs` keeps
+  that true.
+
 ## Gotchas
 
 - Pi does not prompt for per-tool approval: with the permissions of the launching

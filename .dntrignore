@@ -4,3 +4,4 @@ node_modules/
 .beads/
 .gitignore
 AGENTS.md
+test/
