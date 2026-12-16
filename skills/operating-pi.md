@@ -73,11 +73,23 @@ pi --session <session-id>
   whether the editor is empty: the footer stays on screen while a draft is typed.
 - Daintree 0.54.0 reads Pi's editor as `inputLine: unknown`, always. Treat a done
   handback as proof the marker printed, not that the pane is idle.
-- **The launcher closes its own Pi pane** once the handback is saved: read the
-  screen twice, a few seconds apart, and close only when both reads show the rows
-  between the two lowest rules blank, nothing working, and nothing changed. Then
-  `terminal.close` and confirm the process exited. Only the launcher can close it;
-  every other session gets `RESOURCE_NOT_OWNED`, by design.
+- **Close a Pi pane only when it is both finished and yours.** Both halves are
+  required; failing either one keeps the pane open. `tools/close-gate.mjs` in the
+  plugin repo is the tested reference for this rule.
+  - *Yours:* this conversation's own `agent.launch` returned this exact panel id,
+    and the id is in `terminal.list({ owned: true })` read just before closing.
+    Close it through the ownership-enforcing route (`terminal.closeOwned`). Don't
+    rely on a refusal to stop you: a Help Assistant's `terminal.close` can close a
+    panel it doesn't own when confirmations are off.
+  - *Finished:* `terminal.getStatus` shows a saved `lastHandback` with
+    `report: "done"` whose `submissionToken` matches your latest send to that
+    pane; the agent isn't working; nothing is pending (no question, approval,
+    queued or typed input, Decisions item or Driver claim); and two screen reads a
+    few seconds apart both show the rows between the two lowest rules blank and
+    are otherwise unchanged.
+  - Anything ambiguous, or a refused close, goes to the person's review. Never
+    retry a refused close, and never close another session's pane.
+  - After closing, confirm the panel left the owned list and its process exited.
 - Pi panes another session launched and can no longer close go to the person:
   from the Daintree release after 0.54.0, the Global Assistant can hand them to
   Canopy's Trash review (`host.reviewTrash`, daintreehq/daintree#18496), where the
