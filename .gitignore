@@ -12,3 +12,4 @@ node_modules/
 # Release artifacts
 *.dntr
 SHA256SUMS
+.daintree/
