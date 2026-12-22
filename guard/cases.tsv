@@ -310,7 +310,17 @@ allow	guard	cat << 'a.b-c' > out.txt\nhello\na.b-c\nls
 allow	guard	cat <<EOF>out.txt\nhello\nEOF\nls
 allow	guard	cat <<EOF | grep h\nhello\nEOF\nls
 allow	guard	grep -rn \\n  --include=x.md \\n  foo guard \\n  > out.txt
-allow	guard	echo ${x:-"it's"}
-allow	guard	echo "${x:-it's}"
-allow	guard	echo "${x:-${y:-it's}}"
-allow	guard	cat <<EOF\n${x:-it's}\nEOF\nls
+refuse	guard	echo ${x:-"it's"}
+refuse	guard	echo "${x:-it's}"
+refuse	guard	echo "${x:-${y:-it's}}"
+refuse	guard	cat <<EOF\n${x:-it's}\nEOF\nls
+# 14. A single quote anywhere inside any ${...} is refused, quoted or not, nested included: in a double-quoted
+# pattern bash lets it quote, so a '"' could hide the commands after it. The four rows above were allowed before.
+refuse	guard	echo "${x#'"'}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x%'"'}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x/'"'/b}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x/'a'/b}"
+refuse	guard	echo "${x:-$(echo 'a')}"
+allow	guard	echo "${x:-default}"
+allow	guard	echo ${HOME}
+allow	guard	echo "${HOME}" 'a'
