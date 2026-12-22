@@ -58,3 +58,125 @@ refuse	guard	/usr/bin/curl x
 refuse	guard	echo hi | wget -qO- http://x
 refuse	guard	env A=1 wget http://x
 allow	guard	grep -n curl README.md
+# Findings 1-5 of READ-pr9-claude.md (GA ruling D-20261222-221): forms the fleet hook allows and the guard must refuse.
+# 1. wrappers named by path
+refuse	guard	/usr/bin/env python3 x.py
+refuse	guard	/bin/bash x-tests.sh
+refuse	guard	/bin/sh -c "node -e 1"
+refuse	guard	/usr/bin/env curl http://x
+refuse	guard	/usr/bin/sudo -u root /usr/bin/env -i node x
+refuse	guard	/usr/bin/nohup /bin/zsh -c "pytest -q"
+# 2. -n is a syntax check only as an option of a shell, and only when nothing turns it off
+refuse	guard	xargs -n 1 python3 < list
+refuse	guard	xargs -n 1 curl
+refuse	guard	nice -n 5 node x.js
+refuse	guard	sudo -n pip install x
+refuse	guard	env -n node x
+refuse	guard	bash -n +n x-tests.sh
+refuse	guard	bash -n -i x-tests.sh
+# 3. backtick command substitution
+refuse	guard	echo `python3 -c 1`
+refuse	guard	echo `curl http://x`
+refuse	guard	echo "`node -v`"
+refuse	guard	X=`FOO="a b" node -v`
+# 4a. reserved words
+refuse	guard	if true; then node x; fi
+refuse	guard	if node x; then ls; fi
+refuse	guard	if false; then ls; elif node x; then ls; fi
+refuse	guard	if false; then ls; else node x; fi
+refuse	guard	for f in a; do python3 $f; done
+refuse	guard	for f do node $f; done
+refuse	guard	while python3 x; do ls; done
+refuse	guard	until node x; do ls; done
+refuse	guard	while true; do node x; done
+refuse	guard	! pytest
+refuse	guard	time ! node x
+refuse	guard	echo "$(if true; then node x; fi)"
+refuse	both	{ node x; }
+refuse	both	case a in a) node x ;; esac
+# 4b. wrapper options that take a value
+refuse	guard	env -u X python3 y
+refuse	guard	env --unset X python3 y
+refuse	guard	env -C /tmp node x
+refuse	guard	sudo -u root node x
+refuse	guard	sudo --user root node x
+refuse	guard	sudo -u root -g wheel pip install x
+refuse	guard	timeout -s KILL 5 node x
+refuse	guard	timeout --signal KILL 5 node x
+refuse	guard	timeout -s KILL -k 3 5 node x
+refuse	guard	bash -o pipefail -c "python3 x"
+refuse	guard	bash -eo pipefail -c "python3 x"
+refuse	guard	bash +o posix x-tests.sh
+refuse	guard	bash -O extglob -c "node x"
+refuse	guard	xargs -I % python3 %
+refuse	guard	xargs -I % -P 4 -n 1 sh -c "node %"
+refuse	guard	xargs -E EOF node
+refuse	guard	exec -a ls node x
+refuse	both	timeout -k 3 5 node x
+refuse	both	xargs -P 4 node
+refuse	both	xargs -L 1 node
+refuse	both	xargs -s 4096 node
+refuse	both	env -S "node x"
+# 4c. quoted assignments with spaces, and leading redirections
+refuse	guard	FOO="a b" python3 x
+refuse	guard	FOO='a b' BAR=1 node x
+refuse	guard	env FOO="a b" python3 x
+refuse	guard	env "FOO=a b" python3 x
+refuse	guard	2>/dev/null node x
+refuse	guard	>out node x
+refuse	guard	2>&1 node x
+refuse	guard	< in python3
+refuse	guard	&>out node x
+refuse	guard	<<EOF python3 -\nprint(1)\nEOF
+# 5. expansion or escapes in the command word, letter case, bare shells, find -exec, plus eval and trap
+refuse	guard	\python3 x
+refuse	guard	n=node; $n -v
+refuse	guard	${n} -v
+refuse	guard	$(echo node) -v
+refuse	guard	"$HOME/bin/tool" x
+refuse	guard	$'\x6eode' -v
+refuse	guard	"no"de -v
+refuse	guard	/usr/bin/pytho? x
+refuse	guard	PYTHON3 x
+refuse	guard	/usr/bin/CURL http://x
+refuse	guard	echo "node -v" | sh
+refuse	guard	echo "node -v" | /bin/bash
+refuse	guard	echo ls | bash -s
+refuse	guard	echo ls | sudo sh
+refuse	guard	echo ls | bash -
+refuse	guard	bash < x.sh
+refuse	guard	bash <<EOF\nls\nEOF
+refuse	guard	bash <(echo ls)
+refuse	guard	find . -exec python3 {} +
+refuse	guard	find . -execdir node {} \;
+refuse	guard	find . -ok /usr/bin/env node {} \;
+refuse	guard	find . -name x -exec sh -c "node x" \;
+refuse	guard	find . -exec bash {} \;
+refuse	guard	eval node -v
+refuse	guard	eval "node -v"
+refuse	guard	trap "node x" EXIT
+# The stricter parsing must not refuse ordinary static work.
+allow	guard	/bin/bash -n guard/parity.sh
+allow	guard	for f in guard/*.sh; do bash -n "$f"; done
+allow	guard	for f in a b; do echo $f; done
+allow	guard	if grep -q python3 README.md; then echo yes; fi
+allow	guard	xargs -n 1 grep -l curl < list
+allow	guard	env -u X ls
+allow	guard	timeout -s KILL 5 git status
+allow	guard	nice -n 5 git status
+allow	guard	bash -o pipefail -c "grep curl README.md"
+allow	guard	FOO="a b" git status
+allow	guard	2>/dev/null ls
+allow	guard	git status 2>&1
+allow	guard	ls > node
+allow	guard	find . -name "*.py" -exec grep -l curl {} +
+allow	guard	echo `git status`
+allow	guard	echo "$(git status)"
+allow	guard	echo $((1+2))
+allow	guard	case $x in *.md|*.txt) echo doc ;; *) echo other ;; esac
+allow	guard	cat <<'EOF'\ndon't\nEOF\nls
+allow	guard	ls # don't
+allow	guard	[ -f node ] && echo yes
+allow	guard	[[ -f node ]] && echo yes
+allow	guard	bash --version
+allow	guard	A=($x $y); echo ok

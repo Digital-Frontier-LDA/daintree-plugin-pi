@@ -65,10 +65,61 @@ test("refusal reason carries the guard banner", () => {
   assert.ok(v.reason.includes("REFUSED by the Pi worker guard"));
 });
 
-test("extension file wires the fail-closed tool_call handler", () => {
-  const extPath = new URL("../guard/pi-worker-guard.ts", import.meta.url);
-  const src = readFileSync(extPath, "utf8");
-  assert.ok(src.includes('pi.on("tool_call"'));
-  assert.ok(src.includes("block: true"));
-  assert.ok(src.includes("catch"));
+test("judgeBash refuses what it cannot parse", () => {
+  for (const command of ["echo 'open", 'echo "open', "echo $(ls", "cat <<EOF\nls", "ls \0", "(".repeat(50) + "ls" + ")".repeat(50)]) {
+    const v = judgeBash(command);
+    assert.equal(v.allow, false, JSON.stringify(command));
+    assert.ok(v.reason);
+  }
+});
+
+test("judgeToolCall refuses missing or malformed bash input", () => {
+  for (const input of [undefined, null, {}, { command: 42 }]) {
+    assert.equal(judgeToolCall("bash", input).allow, false);
+  }
+});
+
+test("judgeToolCall turns a throw while judging into a refusal", () => {
+  const input = { get command() { throw new Error("boom"); } };
+  const v = judgeToolCall("bash", input);
+  assert.equal(v.allow, false);
+  assert.ok(v.reason.includes("boom"));
+});
+
+// Loads the real extension with a stub pi and returns its tool_call handler.
+// Importing the .ts file needs a Node that strips types by default (22.18+ or 23.6+).
+async function loadHandler() {
+  const { default: extension } = await import("../guard/pi-worker-guard.ts");
+  const handlers = new Map();
+  extension({ on: (name, handler) => handlers.set(name, handler) });
+  assert.deepEqual([...handlers.keys()], ["tool_call"]);
+  return handlers.get("tool_call");
+}
+
+test("extension blocks a refused event", async () => {
+  const handler = await loadHandler();
+  for (const event of [
+    { toolName: "bash", input: { command: "node -v" } },
+    { toolName: "bash", input: { command: "/usr/bin/env python3 x.py" } },
+    { toolName: "codemode", input: {} },
+  ]) {
+    const r = await handler(event);
+    assert.equal(r?.block, true, JSON.stringify(event));
+    assert.ok(r.reason);
+  }
+});
+
+test("extension passes an allowed event", async () => {
+  const handler = await loadHandler();
+  assert.equal(await handler({ toolName: "bash", input: { command: "git status" } }), undefined);
+  assert.equal(await handler({ toolName: "read", input: { path: "x" } }), undefined);
+});
+
+test("extension blocks a malformed event", async () => {
+  const handler = await loadHandler();
+  for (const event of [undefined, null, {}, { toolName: "bash" }, { toolName: "bash", input: { command: 42 } }]) {
+    const r = await handler(event);
+    assert.equal(r?.block, true, JSON.stringify(event));
+    assert.ok(r.reason);
+  }
 });
