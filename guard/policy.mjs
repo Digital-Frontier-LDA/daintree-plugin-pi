@@ -82,7 +82,7 @@ function hookRefusedWord(command) {
 //   glob     has an unquoted * ? [ or {
 //   assign   NAME=value
 //   escapes  has $'...' escapes, which are not decoded here
-//   dollar   has a $'...' (ANSI-C) or $"..." (locale) quoted part, which is not decoded here
+//   dollar   has an unquoted $ or backtick, or a $'...' (ANSI-C) / $"..." (locale) part, which is not decoded here
 
 const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false, dollar: false });
 
@@ -114,7 +114,7 @@ function scanScript(s, start, close, ctx, data) {
   const endWord = () => {
     if (!word) return;
     if (redirect?.heredoc) {
-      if (word.dollar) refuse("a here-document delimiter with a $'...' or $\"...\" part can't be judged");
+      if (word.dollar) refuse("a here-document delimiter with a $ or a backtick can't be judged");
       ctx.heredocs.push({ end: word.text, stripTabs: redirect.stripTabs, literal: word.quoted });
     } else if (!redirect) words.push(word);
     redirect = null;
@@ -147,6 +147,10 @@ function scanScript(s, start, close, ctx, data) {
         w.quoted = true;
         w.odd = true;
         w.text += next ?? "";
+      } else if ("$<>".includes(s[i - 1] ?? "")) {
+        // A continuation right after a redirection or "$" would be dropped before the shell reads
+        // the next character, splitting or rejoining operators (cat <\n<EOF is cat <<EOF).
+        refuse("a line continuation after '<', '>' or '$' can split a redirection or an expansion");
       }
       i += 2;
       continue;
@@ -183,11 +187,11 @@ function scanScript(s, start, close, ctx, data) {
     if (c === "$" || c === BACKTICK) {
       const w = current();
       w.odd = true;
+      w.dollar = true;  // bash decodes an unquoted $ or backtick, so a delimiter with one can't be judged
       const end = scanExpansion(s, i, w, ctx, false);
       if (end) i = end;
       else {
         w.text += c;
-        if (c === "$" && next === '"') w.dollar = true;  // $"..." (locale) quoting is not decoded here
         i += 1;
       }
       continue;

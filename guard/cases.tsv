@@ -249,3 +249,18 @@ refuse	guard	cat <<$"EOF"\nEOF\nno"de" -v\n$EOF
 refuse	guard	cat <<-$"EOF"\nEOF\nno"de" -v\n$EOF
 allow	guard	cat <<'EOF'\nEOF\nls
 allow	guard	cat <<"EOF"\nEOF\nls
+# 12. CodeRabbit PR #9 delta 3: a backslash-newline between "$" and the quote (or a nested ${...}) avoids the
+# delimiter's dollar check; a continuation after "<", ">" or "$" splits a redirection. Any unquoted $ or
+# backtick in a here-document delimiter is refused now (<<$EOF and <<EOF$ are refused too, on purpose).
+refuse	guard	cat <<$\\n"EOF"\nEOF\nno"de" -v\n$EOF
+refuse	guard	cat <<$\\n'\x45OF'\nEOF\nno"de" -v\n$\x45OF
+refuse	guard	cat <<${x$'\x45'}\nE\nno"de" -v\n${x$'\x45'}
+refuse	guard	cat <<${x'E'}\nE\nno"de" -v\n${x'E'}
+refuse	guard	cat <<E$'O'F\nEOF\nno"de" -v\nEOF
+refuse	guard	cat <<-$'EOF'\nEOF\nno"de" -v\nEOF
+refuse	guard	echo $(cat <<$'EOF'\nEOF\nno"de" -v)
+refuse	guard	cat <<$EOF\n$EOF\nls
+refuse	guard	cat <<EOF$\nEOF$\nls
+refuse	guard	cat <\\n<EOF\n'\nEOF\nno"de" -v\n'
+refuse	guard	echo a >\\n>out
+allow	guard	cat <<\EOF\nEOF\nls
