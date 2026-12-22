@@ -180,3 +180,63 @@ allow	guard	[ -f node ] && echo yes
 allow	guard	[[ -f node ]] && echo yes
 allow	guard	bash --version
 allow	guard	A=($x $y); echo ok
+# CodeRabbit review of PR 9: five more bypasses, each with variants and the normal use that must still pass.
+# 6. here-document: an unquoted delimiter is compared after backslash-newline joins; refused when shells could disagree on the end
+refuse	guard	cat <<EOF\nEO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<EOF\nE\\nO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<-EOF\nEO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<EOF\nfoo \\nEOF\nls\nEOF
+allow	guard	cat <<EOF\nhello $USER\nEOF\nls
+allow	guard	cat <<EOF\none \\ntwo\nEOF\nls
+allow	guard	cat <<EOF\none\\\nEOF\nls
+allow	guard	cat <<'EOF'\nEO\\nF\nEOF\nls
+# 7. sudo long options that take a value; --login takes none, and --log could be either
+refuse	guard	sudo --login-class x python3 y
+refuse	guard	sudo --login-c staff curl http://x
+refuse	guard	sudo --auth-type x node y
+refuse	guard	sudo --login no"de" x
+refuse	guard	sudo --log no"de" x
+allow	guard	sudo -u root ls
+allow	guard	sudo --login-class staff ls
+allow	guard	sudo --login-class=staff ls
+allow	guard	sudo --login ls
+# 8. coproc NAME before any compound command
+refuse	guard	coproc worker if no"de" -v; then :; fi
+refuse	guard	coproc worker while no"de" -v; do :; done
+refuse	guard	coproc worker until node x; do ls; done
+refuse	guard	coproc worker for f do node $f; done
+refuse	guard	coproc worker (no"de" x)
+refuse	guard	coproc worker case x in a) no"de" -v ;; esac
+refuse	guard	coproc no"de" if true; then ls; fi
+refuse	guard	coproc for case in a; do no"de" -v; done
+refuse	guard	echo $(coproc case x in a) no"de" -v;; esac)
+allow	guard	coproc ls -la
+allow	guard	coproc worker if grep -q x README.md; then ls; fi
+allow	guard	coproc worker [[ -f README.md ]]
+allow	guard	coproc worker ((1+2))
+# 9. env -S: split by env's rules, and what follows the string belongs to the same command
+refuse	guard	env -S 'A=1\_node --version'
+refuse	guard	env -S'A=1\_node --version'
+refuse	guard	env --split-string='A=1\_node --version'
+refuse	guard	env --split-string 'A=1\_node --version'
+refuse	guard	env -S 'A=1 ${X} y'
+refuse	guard	env -S '-u' X node y
+refuse	guard	env -S 'nice -n' 5 node y
+refuse	guard	env -S '-u > no"de" y'
+allow	guard	env -S "ls -l"
+allow	guard	env -S 'A=1 ls -l'
+allow	guard	env -S "grep 'a b'" README.md
+allow	guard	env --split-string="ls -l" guard
+# 10. script paths that name a stream once normalised
+refuse	guard	echo ls | bash /dev/./fd/0
+refuse	guard	echo ls | bash //dev/fd/0
+refuse	guard	echo ls | bash /dev/../dev//fd/0
+refuse	guard	echo ls | bash /tmp/../dev/stdin
+refuse	guard	echo ls | bash ../../../dev/./stdin
+refuse	guard	echo ls | bash /DEV/fd/0
+refuse	guard	echo ls | bash /proc/self/fd/0
+refuse	guard	cd /dev && echo ls | bash fd/0
+refuse	guard	source /dev/./stdin
+allow	guard	bash ./scripts/run.sh
+allow	guard	bash scripts/../run.sh
+allow	guard	source ./scripts//env.sh

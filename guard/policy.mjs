@@ -315,22 +315,34 @@ function scanExpansion(s, i, word, ctx, inDoubleQuotes) {
 }
 
 // Skips the bodies of the here-documents opened on the line that just ended.
-// Substitutions in an unquoted body run, so they are scanned.
+// Substitutions in an unquoted body run, so they are scanned. In an unquoted
+// document a backslash-newline joins two lines before the delimiter is compared.
 function skipHeredocs(s, start, ctx) {
   let i = start;
   for (const doc of ctx.heredocs.splice(0)) {
+    const strip = (text) => (doc.stripTabs ? text.replace(/^\t+/, "") : text);
     const bodyStart = i;
     for (;;) {
       if (i >= s.length) refuse("unterminated here-document");
       const lineStart = i;
-      const newline = s.indexOf("\n", i);
-      const lineEnd = newline < 0 ? s.length : newline;
-      let line = s.slice(lineStart, lineEnd);
-      if (doc.stripTabs) line = line.replace(/^\t+/, "");
-      i = Math.min(lineEnd + 1, s.length);
-      if (line === doc.end) {
+      const pieces = [];
+      for (let continued = true; continued;) {
+        const newline = s.indexOf("\n", i);
+        const lineEnd = newline < 0 ? s.length : newline;
+        const piece = s.slice(i, lineEnd);
+        i = Math.min(lineEnd + 1, s.length);
+        // An odd number of trailing backslashes: the last one escapes the newline.
+        continued = !doc.literal && newline >= 0 && /\\*$/.exec(piece)[0].length % 2 === 1;
+        pieces.push(continued ? piece.slice(0, -1) : piece);
+        if (i >= s.length) break;
+      }
+      if (strip(pieces.join("")) === doc.end) {
         if (!doc.literal) scanQuoted(s.slice(bodyStart, lineStart), 0, null, newWord(), { heredocs: [], depth: ctx.depth });
         break;
+      }
+      // Shells could disagree on whether a joined line like these is the end.
+      if (pieces.length > 1 && (strip(pieces[pieces.length - 1]) === doc.end || pieces.map(strip).join("") === doc.end)) {
+        refuse("a line continuation makes the here-document's end unclear");
       }
     }
   }
@@ -346,13 +358,18 @@ const SYNTAX_CHECKERS = new Set(["bash", "sh", "zsh", "dash"]);
 // Reserved words that a command can follow directly.
 const PREFIX_WORDS = new Set(["if", "then", "elif", "else", "fi", "do", "done", "while", "until", "!", "{", "}"]);
 
+// Reserved words that start a compound command ("(" and "((" end the words).
+const COMPOUND_WORDS = new Set(["if", "while", "until", "for", "select", "case", "{", "[["]);
+
 // Options that take a value in the next word when none is attached. "attached"
-// lists short options whose optional value is always attached.
+// lists short options whose optional value is always attached; "flags" lists
+// long options without a value, to tell --login from --login-class.
 const WRAPPERS = new Map([
   ["env", { short: "uCPa", long: ["unset", "chdir", "argv0"], split: true, assignments: true }],
   ["sudo", {
     short: "aCcDghpRrTtUu", assignments: true, shellFlags: "si",
-    long: ["user", "group", "prompt", "close-from", "chdir", "host", "chroot", "role", "type", "command-timeout", "other-user"],
+    long: ["user", "group", "prompt", "close-from", "chdir", "host", "chroot", "role", "type", "command-timeout", "other-user", "login-class", "auth-type"],
+    flags: ["askpass", "background", "bell", "edit", "help", "list", "login", "no-update", "non-interactive", "preserve-env", "preserve-groups", "remove-timestamp", "reset-timestamp", "set-home", "shell", "stdin", "validate", "version"],
   }],
   ["timeout", { short: "sk", long: ["signal", "kill-after"], operands: 1 }],
   ["nice", { short: "n", long: ["adjustment"] }],
@@ -370,10 +387,35 @@ const WRAPPERS = new Map([
 // The word's text if the shell can read it as a reserved word.
 const reserved = (word) => (word && !word.quoted && !word.odd ? word.text : undefined);
 
+// Returns the index of the first word from start on that no reserved word accounts
+// for (words.length for a "for" or "select" header, which runs nothing).
+function skipReserved(words, start) {
+  let i = start;
+  while (i < words.length) {
+    const keyword = reserved(words[i]);
+    if (PREFIX_WORDS.has(keyword)) i += 1;
+    else if (keyword === "for" || keyword === "select") {
+      if (reserved(words[i + 2]) !== "do") return words.length;
+      i += 3;
+    } else if (keyword === "function") i += 2;
+    else if (keyword === "coproc") {
+      i += 1;
+      const compound = reserved(words[i + 1]);
+      if (COMPOUND_WORDS.has(reserved(words[i])) || !COMPOUND_WORDS.has(compound)) continue;
+      // "coproc NAME compound". zsh has no NAME and would run it as a command.
+      commandName(words[i]);
+      if (compound === "case") refuse("a named coprocess running 'case' can't be judged");
+      i += 1;
+    } else break;
+  }
+  return i;
+}
+
 // "case" or "esac" if the command starts with it, after other reserved words.
 function caseKeyword(words) {
-  const first = words.find((w) => !PREFIX_WORDS.has(reserved(w)) && reserved(w) !== "time");
-  const text = reserved(first);
+  let i = skipReserved(words, 0);
+  while (reserved(words[i]) === "time") i = skipReserved(words, i + 1);
+  const text = reserved(words[i]);
   return text === "case" || text === "esac" ? text : undefined;
 }
 
@@ -390,27 +432,33 @@ function commandName(word) {
 }
 
 // Judges a word that a command will run as shell text.
-function judgeScriptWord(word, depth, prefix = "") {
+function judgeScriptWord(word, depth) {
   if (word.escapes) refuse("shell text with $'...' escapes can't be judged");
-  scanText(prefix + word.text, depth);
+  scanText(word.text, depth);
+}
+
+// Splits an env -S string into words by env's rules, which are not the shell's:
+// only blanks and quotes are special here, and what else env gives a meaning
+// (backslash escapes, ${NAME}, a # comment, other white space) is refused.
+function splitEnvString(option, text) {
+  if (option.escapes || option.glob || /[\\$\x60]|[^\S \t]/.test(text)) {
+    refuse("an env -S string with an escape, an expansion or a line break can't be judged");
+  }
+  const token = /(?:"[^"]*"|'[^']*'|[^ \t"'])+/g;
+  if (/["']/.test(text.replace(token, ""))) refuse("unterminated quote");
+  return (text.match(token) ?? []).map((raw) => {
+    if (raw.startsWith("#")) refuse("an env -S string with a comment can't be judged");
+    return { ...newWord(), quoted: true, text: raw.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b) };
+  });
 }
 
 function judgeWords(words, depth) {
   let i = 0;
   for (;;) {
     // Reserved words and assignments before the command word.
-    while (i < words.length) {
-      const keyword = reserved(words[i]);
-      if (words[i].assign || PREFIX_WORDS.has(keyword)) i += 1;
-      else if (keyword === "for" || keyword === "select") {
-        if (reserved(words[i + 2]) !== "do") return;
-        i += 3;
-      } else if (keyword === "function") i += 2;
-      else if (keyword === "coproc") i += reserved(words[i + 2]) === "{" ? 2 : 1;
-      else if (keyword === "case" || keyword === "esac") return;
-      else break;
-    }
-    if (i >= words.length) return;
+    i = skipReserved(words, i);
+    while (words[i]?.assign) i = skipReserved(words, i + 1);
+    if (i >= words.length || ["case", "esac"].includes(reserved(words[i]))) return;
 
     const name = commandName(words[i]);
     i += 1;
@@ -432,12 +480,14 @@ function judgeWords(words, depth) {
 
     const spec = WRAPPERS.get(name);
     if (!spec) return;
-    i = skipWrapperOptions(words, i, spec, depth);
+    i = skipWrapperOptions(words, i, spec);
   }
 }
 
 // Returns the index of the first word after a wrapper's options and operands.
-function skipWrapperOptions(words, start, spec, depth) {
+// An env -S string is replaced in words by the words env splits it into, since
+// the words after it belong to the same command.
+function skipWrapperOptions(words, start, spec) {
   let i = start;
   let startsShell = false;
   while (i < words.length) {
@@ -453,9 +503,10 @@ function skipWrapperOptions(words, start, spec, depth) {
       const name = text.slice(2, eq < 0 ? undefined : eq);
       const names = (long) => long.startsWith(name);  // GNU accepts abbreviations
       if (spec.split && names("split-string")) {
-        if (eq >= 0) judgeScriptWord({ ...option, text: text.slice(eq + 1) }, depth, "env ");
-        else if (i < words.length) { judgeScriptWord(words[i], depth, "env "); i += 1; }
-      } else if (eq < 0 && spec.long?.some(names)) {
+        if (eq >= 0) words.splice(i, 0, ...splitEnvString(option, text.slice(eq + 1)));
+        else if (i < words.length) words.splice(i, 1, ...splitEnvString(words[i], words[i].text));
+      } else if (eq < 0 && spec.long?.some(names) && !spec.flags?.includes(name)) {
+        if (!spec.long.includes(name) && spec.flags?.some(names)) refuse("the option '" + text + "' is ambiguous");
         i += 1;
       }
       if (spec.shellFlags && (name === "shell" || name === "login")) startsShell = true;
@@ -465,8 +516,8 @@ function skipWrapperOptions(words, start, spec, depth) {
     for (let k = 1; k < text.length; k += 1) {
       const rest = text.slice(k + 1);
       if (spec.split && text[k] === "S") {
-        if (rest) judgeScriptWord({ ...option, text: rest }, depth, "env ");
-        else if (i < words.length) { judgeScriptWord(words[i], depth, "env "); i += 1; }
+        if (rest) words.splice(i, 0, ...splitEnvString(option, rest));
+        else if (i < words.length) words.splice(i, 1, ...splitEnvString(words[i], words[i].text));
         break;
       }
       if (spec.short?.includes(text[k])) {
@@ -511,8 +562,25 @@ function judgeShell(words, start, name, depth) {
   judgeScriptFile(words[i]);
 }
 
+// Removes repeated slashes and "." components, and resolves ".." by its text.
+function normalisePath(path) {
+  const parts = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== ".." || (parts.length > 0 && parts[parts.length - 1] !== "..")) {
+      if (part === "..") parts.pop();
+      else parts.push(part);
+    } else if (!path.startsWith("/")) parts.push(part);
+  }
+  return (path.startsWith("/") ? "/" : "") + parts.join("/");
+}
+
+// Anything under /dev or /proc, and the names a stream has in them (the shell
+// may have changed directory). Lowercased: macOS volumes ignore case.
+const STREAM_PATH = /^\/(dev|proc)\/|(^|\/)(stdin|dev\/tty[^/]*|fd\/[0-9]+)$|^[0-9]+$/;
+
 function judgeScriptFile(word) {
-  if (/^(-$|\/dev\/(stdin$|fd\/)|<\()/.test(word.text)) refuse("a shell reading its script from a stream can't be judged");
+  if (/^(-$|<\()/.test(word.text) || STREAM_PATH.test(normalisePath(word.text.toLowerCase()))) refuse("a shell reading its script from a stream can't be judged");
   commandName(word);
 }
 
