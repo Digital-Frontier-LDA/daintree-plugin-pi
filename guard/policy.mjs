@@ -82,8 +82,9 @@ function hookRefusedWord(command) {
 //   glob     has an unquoted * ? [ or {
 //   assign   NAME=value
 //   escapes  has $'...' escapes, which are not decoded here
+//   dollar   has a $'...' (ANSI-C) or $"..." (locale) quoted part, which is not decoded here
 
-const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false });
+const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false, dollar: false });
 
 const BACKTICK = "\x60";
 const MAX_DEPTH = 12;
@@ -112,8 +113,10 @@ function scanScript(s, start, close, ctx, data) {
   const current = () => (word ??= newWord());
   const endWord = () => {
     if (!word) return;
-    if (redirect?.heredoc) ctx.heredocs.push({ end: word.text, stripTabs: redirect.stripTabs, literal: word.quoted });
-    else if (!redirect) words.push(word);
+    if (redirect?.heredoc) {
+      if (word.dollar) refuse("a here-document delimiter with a $'...' or $\"...\" part can't be judged");
+      ctx.heredocs.push({ end: word.text, stripTabs: redirect.stripTabs, literal: word.quoted });
+    } else if (!redirect) words.push(word);
     redirect = null;
     word = null;
   };
@@ -171,6 +174,7 @@ function scanScript(s, start, close, ctx, data) {
       const body = s.slice(i + 2, end);
       w.quoted = true;
       w.odd = true;
+      w.dollar = true;
       if (body.includes("\\")) w.escapes = true;
       w.text += body;
       i = end + 1;
@@ -181,7 +185,11 @@ function scanScript(s, start, close, ctx, data) {
       w.odd = true;
       const end = scanExpansion(s, i, w, ctx, false);
       if (end) i = end;
-      else { w.text += c; i += 1; }
+      else {
+        w.text += c;
+        if (c === "$" && next === '"') w.dollar = true;  // $"..." (locale) quoting is not decoded here
+        i += 1;
+      }
       continue;
     }
 
@@ -332,7 +340,10 @@ function skipHeredocs(s, start, ctx) {
         const piece = s.slice(i, lineEnd);
         i = Math.min(lineEnd + 1, s.length);
         // An odd number of trailing backslashes: the last one escapes the newline.
-        continued = !doc.literal && newline >= 0 && /\\*$/.exec(piece)[0].length % 2 === 1;
+        // Counted by a backward scan: /\\*$/ is quadratic on a long run of backslashes.
+        let backslashes = 0;
+        while (backslashes < piece.length && piece[piece.length - 1 - backslashes] === "\\") backslashes += 1;
+        continued = !doc.literal && newline >= 0 && backslashes % 2 === 1;
         pieces.push(continued ? piece.slice(0, -1) : piece);
         if (i >= s.length) break;
       }

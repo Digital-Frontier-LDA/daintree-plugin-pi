@@ -240,3 +240,12 @@ refuse	guard	source /dev/./stdin
 allow	guard	bash ./scripts/run.sh
 allow	guard	bash scripts/../run.sh
 allow	guard	source ./scripts//env.sh
+# 11. CodeRabbit PRRT_kwDOVnFVcs7H057N: a here-document delimiter with a $'...' (ANSI-C) or $"..." (locale)
+# quoted part is decoded by bash, but the scanner stores the raw text: the form is refused, and ordinary
+# quoted delimiters still pass. The bodies end with the raw stored text, after bash has already run node.
+refuse	guard	cat <<$'\x45OF'\nEOF\nno"de" -v\n\x45OF
+refuse	guard	cat <<$'\101OF'\nEOF\nno"de" -v\n\101OF
+refuse	guard	cat <<$"EOF"\nEOF\nno"de" -v\n$EOF
+refuse	guard	cat <<-$"EOF"\nEOF\nno"de" -v\n$EOF
+allow	guard	cat <<'EOF'\nEOF\nls
+allow	guard	cat <<"EOF"\nEOF\nls
