@@ -18,7 +18,7 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 | `executableNames` | Typing `pi` in a plain terminal pane promotes it to the Pi agent (name, icon, detection states), like built-ins. |
 | `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns were captured from a live pi 1.9.0 TUI. |
 | `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
-| `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi "…"`) interactively, or via `--print` headless (marked *exits-after-reply*). |
+| `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi -- "…"`) interactively, or via `pi --print -- "…"` headless (marked *exits-after-reply*). The `--` ends option parsing, so a prompt that starts with `-` still arrives as text. Daintree 0.55 refuses a launch that has both a prompt and extra launch flags, because it adds those flags after the prompt. |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
 | `iconId` | Ships pi.dev's logo (`icons/pi.svg`); Daintree renders it as a mask tinted with the agent colour `#F09082`. |
 | `contributes.skills` → `operating-pi` | Teaches the other agents in your terminals how to drive pi from the shell (`pi -p`, sessions, models, MCP). |

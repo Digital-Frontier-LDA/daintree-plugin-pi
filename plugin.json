@@ -78,12 +78,14 @@
         "initialPromptForm": {
           "interactive": {
             "args": [
+              "--",
               "{prompt}"
             ]
           },
           "headless": {
             "args": [
               "--print",
+              "--",
               "{prompt}"
             ],
             "caveat": "exits-after-reply"
