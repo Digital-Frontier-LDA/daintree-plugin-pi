@@ -82,17 +82,25 @@ function hookRefusedWord(command) {
 //   glob     has an unquoted * ? [ or {
 //   assign   NAME=value
 //   escapes  has $'...' escapes, which are not decoded here
-//   dollar   has an unquoted $ or backtick, or a $'...' (ANSI-C) / $"..." (locale) part, which is not decoded here
 
-const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false, dollar: false });
+const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false });
 
 const BACKTICK = "\x60";
 const MAX_DEPTH = 12;
 const REDIRECTION = /<<<|<<-?|<>|<&|<|&>>|&>|>>|>&|>\||>/y;
+// The only here-document delimiters accepted, matched on the raw source right after
+// "<<" or "<<-": a bare word of these characters, the same wholly inside one pair of
+// quotes, or a backslash before it. The word must end there ("EOF<(x)" is one word).
+const HEREDOC_DELIMITER = /[ \t]*(?:[A-Za-z0-9_.-]+|'[A-Za-z0-9_.-]+'|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)(?=[ \t\n;&|)]|[<>](?!\()|$)/y;
+
 const ASSIGN_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\[[^]*\])?\+?$/;
 
 // Scans a separate piece of shell text (a -c string, a backtick body...).
+// The shell drops a backslash-newline before it reads the next character, so one right
+// after "$", "<" or ">" can build an operator or an expansion that the scanner doesn't
+// see. It is refused in the raw text, whatever quotes or here-document it is in.
 function scanText(text, depth) {
+  if (/[$<>]\\\n/.test(text)) refuse("a line continuation right after '$', '<' or '>' can't be judged");
   scanScript(text, 0, null, { heredocs: [], depth }, false);
 }
 
@@ -114,7 +122,6 @@ function scanScript(s, start, close, ctx, data) {
   const endWord = () => {
     if (!word) return;
     if (redirect?.heredoc) {
-      if (word.dollar) refuse("a here-document delimiter with a $ or a backtick can't be judged");
       ctx.heredocs.push({ end: word.text, stripTabs: redirect.stripTabs, literal: word.quoted });
     } else if (!redirect) words.push(word);
     redirect = null;
@@ -147,10 +154,6 @@ function scanScript(s, start, close, ctx, data) {
         w.quoted = true;
         w.odd = true;
         w.text += next ?? "";
-      } else if ("$<>".includes(s[i - 1] ?? "")) {
-        // A continuation right after a redirection or "$" would be dropped before the shell reads
-        // the next character, splitting or rejoining operators (cat <\n<EOF is cat <<EOF).
-        refuse("a line continuation after '<', '>' or '$' can split a redirection or an expansion");
       }
       i += 2;
       continue;
@@ -167,7 +170,7 @@ function scanScript(s, start, close, ctx, data) {
     if (c === '"') {
       const w = current();
       w.quoted = true;
-      i = scanQuoted(s, i + 1, '"', w, ctx);
+      i = scanQuoted(s, i + 1, '"', w, ctx, true);
       continue;
     }
     if (c === "$" && next === "'") {
@@ -178,7 +181,6 @@ function scanScript(s, start, close, ctx, data) {
       const body = s.slice(i + 2, end);
       w.quoted = true;
       w.odd = true;
-      w.dollar = true;
       if (body.includes("\\")) w.escapes = true;
       w.text += body;
       i = end + 1;
@@ -187,8 +189,7 @@ function scanScript(s, start, close, ctx, data) {
     if (c === "$" || c === BACKTICK) {
       const w = current();
       w.odd = true;
-      w.dollar = true;  // bash decodes an unquoted $ or backtick, so a delimiter with one can't be judged
-      const end = scanExpansion(s, i, w, ctx, false);
+      const end = scanExpansion(s, i, w, ctx, false, false);
       if (end) i = end;
       else {
         w.text += c;
@@ -214,6 +215,10 @@ function scanScript(s, start, close, ctx, data) {
       else endWord();
       redirect = { heredoc: !data && (op === "<<" || op === "<<-"), stripTabs: op === "<<-" };
       i += op.length;
+      if (redirect.heredoc) {
+        HEREDOC_DELIMITER.lastIndex = i;
+        if (!HEREDOC_DELIMITER.test(s)) refuse("a here-document delimiter other than EOF, 'EOF', \"EOF\" or \\EOF can't be judged");
+      }
       continue;
     }
 
@@ -277,7 +282,9 @@ function scanParen(s, i, ctx) {
 
 // Text where only backslash, "$" and backticks are special: a double-quoted
 // string, a parameter expansion's body (end "}") or a here-document (end null).
-function scanQuoted(s, start, end, word, ctx) {
+// literal = true inside double quotes or a here-document, where a single quote is
+// plain text. In an unquoted ${...} it quotes, even a "}", so it is refused there.
+function scanQuoted(s, start, end, word, ctx, literal) {
   let i = start;
   while (i < s.length) {
     const c = s[i];
@@ -288,8 +295,9 @@ function scanQuoted(s, start, end, word, ctx) {
       i += 2;
       continue;
     }
-    if (end === "}" && c === '"') { i = scanQuoted(s, i + 1, '"', word, ctx); continue; }
-    const after = scanExpansion(s, i, word, ctx, end === '"');
+    if (end === "}" && c === '"') { i = scanQuoted(s, i + 1, '"', word, ctx, true); continue; }
+    if (end === "}" && c === "'" && !literal) refuse("a single quote in an unquoted ${...} can't be judged");
+    const after = scanExpansion(s, i, word, ctx, end === '"', literal);
     if (after) { i = after; continue; }
     word.text += c;
     i += 1;
@@ -300,7 +308,7 @@ function scanQuoted(s, start, end, word, ctx) {
 
 // Scans the substitution or parameter expansion at i, keeps its source text in
 // the word and returns the index after it; returns 0 if there is none at i.
-function scanExpansion(s, i, word, ctx, inDoubleQuotes) {
+function scanExpansion(s, i, word, ctx, inDoubleQuotes, literal) {
   let end = 0;
   if (s[i] === BACKTICK) {
     const escapable = inDoubleQuotes ? "$\\\x60\"" : "$\\\x60";
@@ -318,7 +326,7 @@ function scanExpansion(s, i, word, ctx, inDoubleQuotes) {
     end = scanParen(s, i + 1, ctx);
   } else if (s[i] === "$" && s[i + 1] === "{") {
     if (/[\s|]/.test(s[i + 2] ?? "")) refuse("a brace command substitution can't be judged");
-    end = scanQuoted(s, i + 2, "}", newWord(), ctx);
+    end = scanQuoted(s, i + 2, "}", newWord(), ctx, literal);
   } else {
     return 0;
   }
@@ -352,7 +360,7 @@ function skipHeredocs(s, start, ctx) {
         if (i >= s.length) break;
       }
       if (strip(pieces.join("")) === doc.end) {
-        if (!doc.literal) scanQuoted(s.slice(bodyStart, lineStart), 0, null, newWord(), { heredocs: [], depth: ctx.depth });
+        if (!doc.literal) scanQuoted(s.slice(bodyStart, lineStart), 0, null, newWord(), { heredocs: [], depth: ctx.depth }, true);
         break;
       }
       // Shells could disagree on whether a joined line like these is the end.

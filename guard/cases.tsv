@@ -264,3 +264,53 @@ refuse	guard	cat <<EOF$\nEOF$\nls
 refuse	guard	cat <\\n<EOF\n'\nEOF\nno"de" -v\n'
 refuse	guard	echo a >\\n>out
 allow	guard	cat <<\EOF\nEOF\nls
+# 13. Reviewer READ delta 4: here-document delimiters are an allowlist checked on the raw source (a bare word of
+# A-Za-z0-9_.-, that wholly inside one pair of quotes, or a backslash before it); a backslash-newline after "$",
+# "<" or ">" is refused anywhere in the text; a single quote in an unquoted ${...} is refused.
+refuse	guard	cat <<"${x"E"}"\n${xE}\nno"de" -v\n${x"E"}
+refuse	guard	cat <<"$(echo "E")"\n$(echo E)\nno"de" -v\n$(echo "E")
+refuse	guard	cat <<-"${x"E"}"\n${xE}\nno"de" -v\n${x"E"}
+refuse	guard	cat <<"$EOF"\n$EOF\nls
+refuse	guard	cat <<'a'"b"\nab\nls
+refuse	guard	cat <<E'O'F\nEOF\nls
+refuse	guard	cat <<E"O"F\nEOF\nls
+refuse	guard	cat <<E\OF\nEOF\nls
+refuse	guard	cat <<\E\OF\nEOF\nls
+refuse	guard	cat <<'E F'\nE F\nls
+refuse	guard	cat <<"E\F"\nE\F\nls
+refuse	guard	cat <<''\n\nls
+refuse	guard	cat <<E*\nE*\nls
+refuse	guard	cat <<EOF<(ls)\nEOF<(ls)\nls
+refuse	guard	cat <<EO\\nF\nEOF\nls
+refuse	guard	cat << \\nEOF\nEOF\nls
+refuse	guard	cat <<-\\nEOF\nEOF\nls
+refuse	guard	echo "$\\n(no"de" -v)"
+refuse	guard	echo "$\\n\\n(no"de" -v)"
+refuse	guard	echo "$\\n{x:-$(ls)}"
+refuse	guard	cat <<EOF\n$\\n(no"de" -v)\nEOF
+refuse	guard	cat <<-EOF\n$\\n(no"de" -v)\nEOF
+refuse	guard	echo $\\n(no"de" -v)
+refuse	guard	cat <\\n(no"de" -v)
+refuse	guard	eval "echo \"\$\\\n(no\"de\" -v)\""
+refuse	guard	: ${x:-'}'}; no"de" -v; : \'
+refuse	guard	: ${x:-${y:-'}'}}; no"de" -v; : \'
+refuse	guard	: ${x#'}'}; no"de" -v; : \'
+refuse	guard	: ${x:-$'}'}; no"de" -v; : \'
+refuse	guard	echo "$(: ${x:-'}'}; no"de" -v; : \')"
+allow	guard	cat <<EOF\nhello\nEOF\nls
+allow	guard	cat <<'EOF'\nhello $USER\nEOF\nls
+allow	guard	cat <<"EOF"\nhello $USER\nEOF\nls
+allow	guard	cat <<\EOF\nhello $USER\nEOF\nls
+allow	guard	cat <<-EOF\nhello\nEOF\nls
+allow	guard	cat <<-'EOF'\nhello\nEOF\nls
+allow	guard	cat <<-"EOF"\nhello\nEOF\nls
+allow	guard	cat <<-\EOF\nhello\nEOF\nls
+allow	guard	cat <<END_1\nhello\nEND_1\nls
+allow	guard	cat << 'a.b-c' > out.txt\nhello\na.b-c\nls
+allow	guard	cat <<EOF>out.txt\nhello\nEOF\nls
+allow	guard	cat <<EOF | grep h\nhello\nEOF\nls
+allow	guard	grep -rn \\n  --include=x.md \\n  foo guard \\n  > out.txt
+allow	guard	echo ${x:-"it's"}
+allow	guard	echo "${x:-it's}"
+allow	guard	echo "${x:-${y:-it's}}"
+allow	guard	cat <<EOF\n${x:-it's}\nEOF\nls
