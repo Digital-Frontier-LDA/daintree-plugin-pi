@@ -577,6 +577,7 @@ class Parser {
 
   brace() {
     const { s } = this;
+    const start = this.i;
     const head = this.match(BRACE_HEAD);
     if (!head) refuse(HINT_BRACE);
     this.enter();
@@ -596,6 +597,8 @@ class Parser {
       else this.i += 1;
     }
     this.i += 1;
+    // The loop above doesn't see what a nested $(...) consumed, so check the whole source text.
+    if (s.slice(start, this.i).includes("'")) refuse(HINT_BRACE);
     this.depth -= 1;
   }
 }

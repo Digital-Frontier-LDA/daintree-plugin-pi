@@ -321,6 +321,7 @@ refuse	guard	echo "${x%'"'}"; no"de" -v; : "}"}"
 refuse	guard	echo "${x/'"'/b}"; no"de" -v; : "}"}"
 refuse	guard	echo "${x/'a'/b}"
 refuse	guard	echo "${x:-$(echo 'a')}"
+refuse	guard	echo ${x:-$(printf '%s' a)}
 allow	guard	echo "${x:-default}"
 allow	guard	echo ${HOME}
 allow	guard	echo "${HOME}" 'a'
