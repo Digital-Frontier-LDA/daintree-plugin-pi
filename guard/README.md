@@ -5,8 +5,8 @@ Claude Code worker hook refuses, plus the forms that hook misses (GA ruling D-20
 The floor is an exact port of `~/.daintree/ga-shared/policy/no-interpreter-hook.sh`
 (sha256 `1da32ec5…`), which also covers the 10 deny rules of `qwen-worker-settings.json`
 (`90c70ea4…`: python, python3, pytest, uv run, uv, pip, pip3, heavy, heavy-pool, shellcheck).
-A second pass accepts only a small subset of bash that it parses completely, and refuses the
-rest with a hint on how to rewrite the command (GA ruling D-20261223-004).
+A second pass accepts only a small subset of bash, parsed completely except for two
+[known gaps](#known-gaps-in-the-parser), and refuses the rest with a hint on how to rewrite the command (GA ruling D-20261223-004).
 
 **This guard catches mistakes. It is not a security boundary.** The boundary is the sandbox the
 worker runs in and the credentials it doesn't have. See [Still can't catch](#still-cant-catch).
@@ -46,7 +46,9 @@ pi -ne -e <checkout>/guard/pi-worker-guard.ts --no-mcp --provider flynn --model 
 
 ## The accepted grammar
 
-Everything here is parsed completely. Anything else is refused, never guessed.
+Anything outside this list is refused. What is on it is parsed completely, with two exceptions that can let a
+denied command through: continuations in an unquoted here-document body, and brace expansions in arguments. See
+[Known gaps in the parser](#known-gaps-in-the-parser).
 
 - **Lists:** commands joined by a line break, `;`, `&&`, `||` or `|`; `! command`; `#` comments.
 - **Commands:** assignments, words and redirections; `{ …; }`; `( … )`; `if` / `elif` / `else`; `while`; `until`; `for NAME in words; do …; done`; `NAME() { …; }`; `[[ words ]]` on one line, without `&&`, `||`, `<`, `>` or parentheses.
@@ -54,7 +56,7 @@ Everything here is parsed completely. Anything else is refused, never guessed.
 - **`${…}`:** `${NAME}`, `${#NAME}`, `${!NAME}`, `${NAME[0]}`, or a name with `:-` `-` `:=` `=` `:+` `+` `:?` `?` `#` `##` `%` `%%` `/` `//` `^` `,` or `:offset:length` and a plain value. No quotes, parentheses, `<`, `>` or line breaks inside, and a backslash only before one of `/ . * ? [ ] # %`. A single quote is refused even within a `$(…)` nested in the `${…}`.
 - **Redirections:** `<`, `>`, `>>`, with a number before them or not, `2>&1`, `>&2`, `&>`, and `<<WORD` or `<<-WORD`.
 - **Here-documents:** `WORD` is `EOF`, `'EOF'`, `"EOF"` or `\EOF` (a letter or `_`, then `A-Z a-z 0-9 _ . -`). One at a time, with the rest of its command on the same line. Inside `$(…)` the closing `)` goes on the line after the end word, and the text can't have an unmatched `)`.
-- **A backslash at the end of a line** only after a space or tab, or at the start of a line. Single-quoted text and here-document bodies are exempt, except right after a `$` in an unquoted body or where the join could make the end word.
+- **A backslash at the end of a line** only after a space or tab, or at the start of a line. Single-quoted text and here-document bodies are exempt from this refusal, except right after a `$` in an unquoted body or where the join could make the end word. For a quoted end word that is right: bash keeps the body as it is. For an unquoted one it is a gap: bash joins those lines before it reads the body, and the guard parses them unjoined (gap 1 [below](#known-gaps-in-the-parser)).
 
 | Refused | Write instead |
 |---|---|
@@ -92,4 +94,33 @@ The guard judges the text of a command, not what the machine ends up running. Th
 - **Changes to the guard itself:** `write` and `edit` have no path limit, so a worker can edit this checkout and affect the next session.
 - **Pi's own `!command`**, typed by a person in the editor (`user_bash`).
 
-Closing these needs an OS-level sandbox. The fleet hook still has every gap that the `guard` rows of `cases.tsv` show.
+### Known gaps in the parser
+
+Accepted for this version by GA ruling D-20261223-004 (option B) and tracked in bead `daintree-plugin-pi-lvn`. They were
+found by reading the code, not by running the examples. Gaps 1 and 2 let a denied command through; 3 and 4 don't.
+
+1. **A continuation in an unquoted here-document body.** Bash removes every backslash + line break from the body first;
+   the guard parses the body without doing so. A comment inside `$(…)` that ends in a backslash can therefore hide a command.
+   This is allowed, and bash runs `node -v`:
+
+   ```
+   cat <<EOF
+   $(ls #\
+   echo '
+   no"de" -v
+   #'
+   )
+   EOF
+   ```
+
+   Planned fix: join the continuations in an unquoted body before parsing it, or refuse a comment that ends in a backslash there.
+2. **A brace expansion in arguments.** The guard reads it as one word; bash makes several words of it.
+   `timeout {5,node} -v` is allowed and runs `node -v`; so do `find . -maxdepth 0 {-exec,node,-v,\;}` and `env -u {A,node} -v`.
+   Planned fix: refuse an unquoted `{` with `,` or `..` in the arguments of a wrapper, a shell or `find`.
+3. **A slow check of `$((…))`.** The pattern that checks arithmetic can take exponential time, so a long expression it doesn't accept
+   can hang Pi instead of being refused. Example: `$((` with about eight long `$names` joined by `+`, then a `(`.
+   Planned fix: add `(?![A-Za-z0-9_])` after the `$NAME` part of the pattern.
+4. **A wrong hint.** `while read -r x; do echo "$x"; done < <(ls)` is refused, as it should be, but as "a redirection has no file"
+   instead of with the hint for `<(…)`. Planned fix: give the process-substitution hint there.
+
+Closing the gaps in the first list needs an OS-level sandbox. The fleet hook still has every gap that the `guard` rows of `cases.tsv` show.
