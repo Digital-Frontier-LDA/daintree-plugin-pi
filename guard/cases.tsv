@@ -1,0 +1,418 @@
+# expect	source	command  (source: hook = from no-interpreter-hook-selftest.sh 5e46d33a; both = hook and guard must agree; guard = guard-only addition, the hook allows it)
+# "\n" in a command stands for a newline.
+allow	hook	grep -n python3 infra/scripts/akash_lease.py
+allow	hook	rg pytest .github/workflows
+allow	hook	cat infra/scripts/akash-lease-tests.sh
+allow	hook	git diff origin/main..HEAD -- infra/scripts/akash_lease.py
+allow	hook	bash -n infra/scripts/akash-lease-tests.sh
+allow	hook	sed -n 1,20p infra/scripts/akash-lease-run.sh | grep -c heavy
+allow	hook	git log --oneline -5 && git status --porcelain
+allow	hook	grep -rn --exclude-dir=secrets "python3 -m unittest" infra/scripts
+allow	hook	wc -l infra/scripts/worker-tls-mint-tests.sh; ls infra/scripts
+allow	hook	echo heavy-pool and pytest are words here
+allow	hook	git show HEAD:infra/scripts/akash_lease.py | head -40
+allow	hook	sh -n deploy/heavy-pool/entrypoint.sh
+refuse	hook	python3 -c 1
+refuse	hook	bash infra/scripts/akash-lease-tests.sh > /tmp/out.txt 2>&1; echo EXIT=$?
+refuse	hook	./infra/scripts/akash-lease-tests.sh
+refuse	hook	cd infra && pytest -q
+refuse	hook	FOO=1 python -m unittest -q tests
+refuse	hook	git diff | python3 scripts/x.py
+refuse	hook	bash -c "python3 -m pytest"
+refuse	hook	env PYTHONPATH=. python3.12 x.py
+refuse	hook	heavy run -- pytest
+refuse	hook	heavy-pool status
+refuse	hook	echo $(python3 -c "print(1)")
+refuse	hook	xargs -n1 python3 < list
+refuse	hook	/opt/homebrew/bin/python3 -V
+refuse	hook	uv run pytest
+refuse	hook	shellcheck infra/scripts/akash-lease-run.sh
+refuse	hook	infra/scripts/worker-tls-plan.py --help
+allow	both	ls -la
+allow	both	git status --short
+allow	both	grep -rn "node --version" docs
+allow	both	cat node_modules/x/package.json
+allow	both	bash -n guard/parity.sh
+allow	both	echo pip and curl are words
+allow	both	sed -n 1,5p README.md\nwc -l README.md
+refuse	both	node --version
+refuse	both	pip install requests
+refuse	both	pip3 --version
+refuse	both	deno run x.ts
+refuse	both	bun x
+refuse	both	ruby -e 1
+refuse	both	perl -e 1
+refuse	both	sh -c "node -e 1"
+refuse	both	cd a && node b.js
+refuse	both	true; pip3 list
+refuse	both	nohup python3 x &
+refuse	both	timeout 5 node x
+refuse	both	sudo pip install x
+refuse	both	ls\nnode -v
+refuse	both	uvx ruff
+refuse	both	/usr/local/bin/node -v
+refuse	guard	curl https://example.com
+refuse	guard	curl -s -o /dev/null http://10.0.0.1:8080/x
+refuse	guard	command curl -s x
+refuse	guard	/usr/bin/curl x
+refuse	guard	echo hi | wget -qO- http://x
+refuse	guard	env A=1 wget http://x
+allow	guard	grep -n curl README.md
+# Findings 1-5 of READ-pr9-claude.md (GA ruling D-20261222-221): forms the fleet hook allows and the guard must refuse.
+# 1. wrappers named by path
+refuse	guard	/usr/bin/env python3 x.py
+refuse	guard	/bin/bash x-tests.sh
+refuse	guard	/bin/sh -c "node -e 1"
+refuse	guard	/usr/bin/env curl http://x
+refuse	guard	/usr/bin/sudo -u root /usr/bin/env -i node x
+refuse	guard	/usr/bin/nohup /bin/zsh -c "pytest -q"
+# 2. -n is a syntax check only as an option of a shell, and only when nothing turns it off
+refuse	guard	xargs -n 1 python3 < list
+refuse	guard	xargs -n 1 curl
+refuse	guard	nice -n 5 node x.js
+refuse	guard	sudo -n pip install x
+refuse	guard	env -n node x
+refuse	guard	bash -n +n x-tests.sh
+refuse	guard	bash -n -i x-tests.sh
+# 3. backtick command substitution
+refuse	guard	echo `python3 -c 1`
+refuse	guard	echo `curl http://x`
+refuse	guard	echo "`node -v`"
+refuse	guard	X=`FOO="a b" node -v`
+# 4a. reserved words
+refuse	guard	if true; then node x; fi
+refuse	guard	if node x; then ls; fi
+refuse	guard	if false; then ls; elif node x; then ls; fi
+refuse	guard	if false; then ls; else node x; fi
+refuse	guard	for f in a; do python3 $f; done
+refuse	guard	for f do node $f; done
+refuse	guard	while python3 x; do ls; done
+refuse	guard	until node x; do ls; done
+refuse	guard	while true; do node x; done
+refuse	guard	! pytest
+refuse	guard	time ! node x
+refuse	guard	echo "$(if true; then node x; fi)"
+refuse	both	{ node x; }
+refuse	both	case a in a) node x ;; esac
+# 4b. wrapper options that take a value
+refuse	guard	env -u X python3 y
+refuse	guard	env --unset X python3 y
+refuse	guard	env -C /tmp node x
+refuse	guard	sudo -u root node x
+refuse	guard	sudo --user root node x
+refuse	guard	sudo -u root -g wheel pip install x
+refuse	guard	timeout -s KILL 5 node x
+refuse	guard	timeout --signal KILL 5 node x
+refuse	guard	timeout -s KILL -k 3 5 node x
+refuse	guard	bash -o pipefail -c "python3 x"
+refuse	guard	bash -eo pipefail -c "python3 x"
+refuse	guard	bash +o posix x-tests.sh
+refuse	guard	bash -O extglob -c "node x"
+refuse	guard	xargs -I % python3 %
+refuse	guard	xargs -I % -P 4 -n 1 sh -c "node %"
+refuse	guard	xargs -E EOF node
+refuse	guard	exec -a ls node x
+refuse	both	timeout -k 3 5 node x
+refuse	both	xargs -P 4 node
+refuse	both	xargs -L 1 node
+refuse	both	xargs -s 4096 node
+refuse	both	env -S "node x"
+# 4c. quoted assignments with spaces, and leading redirections
+refuse	guard	FOO="a b" python3 x
+refuse	guard	FOO='a b' BAR=1 node x
+refuse	guard	env FOO="a b" python3 x
+refuse	guard	env "FOO=a b" python3 x
+refuse	guard	2>/dev/null node x
+refuse	guard	>out node x
+refuse	guard	2>&1 node x
+refuse	guard	< in python3
+refuse	guard	&>out node x
+refuse	guard	<<EOF python3 -\nprint(1)\nEOF
+# 5. expansion or escapes in the command word, letter case, bare shells, find -exec, plus eval and trap
+refuse	guard	\python3 x
+refuse	guard	n=node; $n -v
+refuse	guard	${n} -v
+refuse	guard	$(echo node) -v
+refuse	guard	"$HOME/bin/tool" x
+refuse	guard	$'\x6eode' -v
+refuse	guard	"no"de -v
+refuse	guard	/usr/bin/pytho? x
+refuse	guard	PYTHON3 x
+refuse	guard	/usr/bin/CURL http://x
+refuse	guard	echo "node -v" | sh
+refuse	guard	echo "node -v" | /bin/bash
+refuse	guard	echo ls | bash -s
+refuse	guard	echo ls | sudo sh
+refuse	guard	echo ls | bash -
+refuse	guard	bash < x.sh
+refuse	guard	bash <<EOF\nls\nEOF
+refuse	guard	bash <(echo ls)
+refuse	guard	find . -exec python3 {} +
+refuse	guard	find . -execdir node {} \;
+refuse	guard	find . -ok /usr/bin/env node {} \;
+refuse	guard	find . -name x -exec sh -c "node x" \;
+refuse	guard	find . -exec bash {} \;
+refuse	guard	eval node -v
+refuse	guard	eval "node -v"
+refuse	guard	trap "node x" EXIT
+# The stricter parsing must not refuse ordinary static work.
+allow	guard	/bin/bash -n guard/parity.sh
+allow	guard	for f in guard/*.sh; do bash -n "$f"; done
+allow	guard	for f in a b; do echo $f; done
+allow	guard	if grep -q python3 README.md; then echo yes; fi
+allow	guard	xargs -n 1 grep -l curl < list
+allow	guard	env -u X ls
+allow	guard	timeout -s KILL 5 git status
+allow	guard	nice -n 5 git status
+allow	guard	bash -o pipefail -c "grep curl README.md"
+allow	guard	FOO="a b" git status
+allow	guard	2>/dev/null ls
+allow	guard	git status 2>&1
+allow	guard	ls > node
+allow	guard	find . -name "*.py" -exec grep -l curl {} +
+refuse	guard	echo `git status`
+allow	guard	echo "$(git status)"
+allow	guard	echo $((1+2))
+refuse	guard	case $x in *.md|*.txt) echo doc ;; *) echo other ;; esac
+allow	guard	cat <<'EOF'\ndon't\nEOF\nls
+allow	guard	ls # don't
+allow	guard	[ -f node ] && echo yes
+allow	guard	[[ -f node ]] && echo yes
+allow	guard	bash --version
+refuse	guard	A=($x $y); echo ok
+# CodeRabbit review of PR 9: five more bypasses, each with variants and the normal use that must still pass.
+# 6. here-document: an unquoted delimiter is compared after backslash-newline joins; refused when shells could disagree on the end
+refuse	guard	cat <<EOF\nEO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<EOF\nE\\nO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<-EOF\nEO\\nF\nno"de" -v\nEOF
+refuse	guard	cat <<EOF\nfoo \\nEOF\nls\nEOF
+allow	guard	cat <<EOF\nhello $USER\nEOF\nls
+allow	guard	cat <<EOF\none \\ntwo\nEOF\nls
+allow	guard	cat <<EOF\none\\\nEOF\nls
+allow	guard	cat <<'EOF'\nEO\\nF\nEOF\nls
+# 7. sudo long options that take a value; --login takes none, and --log could be either
+refuse	guard	sudo --login-class x python3 y
+refuse	guard	sudo --login-c staff curl http://x
+refuse	guard	sudo --auth-type x node y
+refuse	guard	sudo --login no"de" x
+refuse	guard	sudo --log no"de" x
+allow	guard	sudo -u root ls
+allow	guard	sudo --login-class staff ls
+allow	guard	sudo --login-class=staff ls
+allow	guard	sudo --login ls
+# 8. coproc NAME before any compound command
+refuse	guard	coproc worker if no"de" -v; then :; fi
+refuse	guard	coproc worker while no"de" -v; do :; done
+refuse	guard	coproc worker until node x; do ls; done
+refuse	guard	coproc worker for f do node $f; done
+refuse	guard	coproc worker (no"de" x)
+refuse	guard	coproc worker case x in a) no"de" -v ;; esac
+refuse	guard	coproc no"de" if true; then ls; fi
+refuse	guard	coproc for case in a; do no"de" -v; done
+refuse	guard	echo $(coproc case x in a) no"de" -v;; esac)
+refuse	guard	coproc ls -la
+refuse	guard	coproc worker if grep -q x README.md; then ls; fi
+refuse	guard	coproc worker [[ -f README.md ]]
+refuse	guard	coproc worker ((1+2))
+# 9. env -S: split by env's rules, and what follows the string belongs to the same command
+refuse	guard	env -S 'A=1\_node --version'
+refuse	guard	env -S'A=1\_node --version'
+refuse	guard	env --split-string='A=1\_node --version'
+refuse	guard	env --split-string 'A=1\_node --version'
+refuse	guard	env -S 'A=1 ${X} y'
+refuse	guard	env -S '-u' X node y
+refuse	guard	env -S 'nice -n' 5 node y
+refuse	guard	env -S '-u > no"de" y'
+allow	guard	env -S "ls -l"
+allow	guard	env -S 'A=1 ls -l'
+allow	guard	env -S "grep 'a b'" README.md
+allow	guard	env --split-string="ls -l" guard
+# 10. script paths that name a stream once normalised
+refuse	guard	echo ls | bash /dev/./fd/0
+refuse	guard	echo ls | bash //dev/fd/0
+refuse	guard	echo ls | bash /dev/../dev//fd/0
+refuse	guard	echo ls | bash /tmp/../dev/stdin
+refuse	guard	echo ls | bash ../../../dev/./stdin
+refuse	guard	echo ls | bash /DEV/fd/0
+refuse	guard	echo ls | bash /proc/self/fd/0
+refuse	guard	cd /dev && echo ls | bash fd/0
+refuse	guard	source /dev/./stdin
+allow	guard	bash ./scripts/run.sh
+allow	guard	bash scripts/../run.sh
+allow	guard	source ./scripts//env.sh
+# 11. CodeRabbit PRRT_kwDOVnFVcs7H057N: a here-document delimiter with a $'...' (ANSI-C) or $"..." (locale)
+# quoted part is decoded by bash, but the scanner stores the raw text: the form is refused, and ordinary
+# quoted delimiters still pass. The bodies end with the raw stored text, after bash has already run node.
+refuse	guard	cat <<$'\x45OF'\nEOF\nno"de" -v\n\x45OF
+refuse	guard	cat <<$'\101OF'\nEOF\nno"de" -v\n\101OF
+refuse	guard	cat <<$"EOF"\nEOF\nno"de" -v\n$EOF
+refuse	guard	cat <<-$"EOF"\nEOF\nno"de" -v\n$EOF
+allow	guard	cat <<'EOF'\nEOF\nls
+allow	guard	cat <<"EOF"\nEOF\nls
+# 12. CodeRabbit PR #9 delta 3: a backslash-newline between "$" and the quote (or a nested ${...}) avoids the
+# delimiter's dollar check; a continuation after "<", ">" or "$" splits a redirection. Any unquoted $ or
+# backtick in a here-document delimiter is refused now (<<$EOF and <<EOF$ are refused too, on purpose).
+refuse	guard	cat <<$\\n"EOF"\nEOF\nno"de" -v\n$EOF
+refuse	guard	cat <<$\\n'\x45OF'\nEOF\nno"de" -v\n$\x45OF
+refuse	guard	cat <<${x$'\x45'}\nE\nno"de" -v\n${x$'\x45'}
+refuse	guard	cat <<${x'E'}\nE\nno"de" -v\n${x'E'}
+refuse	guard	cat <<E$'O'F\nEOF\nno"de" -v\nEOF
+refuse	guard	cat <<-$'EOF'\nEOF\nno"de" -v\nEOF
+refuse	guard	echo $(cat <<$'EOF'\nEOF\nno"de" -v)
+refuse	guard	cat <<$EOF\n$EOF\nls
+refuse	guard	cat <<EOF$\nEOF$\nls
+refuse	guard	cat <\\n<EOF\n'\nEOF\nno"de" -v\n'
+refuse	guard	echo a >\\n>out
+allow	guard	cat <<\EOF\nEOF\nls
+# 13. Reviewer READ delta 4: here-document delimiters are an allowlist checked on the raw source (a bare word of
+# A-Za-z0-9_.-, that wholly inside one pair of quotes, or a backslash before it); a backslash-newline after "$",
+# "<" or ">" is refused anywhere in the text; a single quote in an unquoted ${...} is refused.
+refuse	guard	cat <<"${x"E"}"\n${xE}\nno"de" -v\n${x"E"}
+refuse	guard	cat <<"$(echo "E")"\n$(echo E)\nno"de" -v\n$(echo "E")
+refuse	guard	cat <<-"${x"E"}"\n${xE}\nno"de" -v\n${x"E"}
+refuse	guard	cat <<"$EOF"\n$EOF\nls
+refuse	guard	cat <<'a'"b"\nab\nls
+refuse	guard	cat <<E'O'F\nEOF\nls
+refuse	guard	cat <<E"O"F\nEOF\nls
+refuse	guard	cat <<E\OF\nEOF\nls
+refuse	guard	cat <<\E\OF\nEOF\nls
+refuse	guard	cat <<'E F'\nE F\nls
+refuse	guard	cat <<"E\F"\nE\F\nls
+refuse	guard	cat <<''\n\nls
+refuse	guard	cat <<E*\nE*\nls
+refuse	guard	cat <<EOF<(ls)\nEOF<(ls)\nls
+refuse	guard	cat <<EO\\nF\nEOF\nls
+refuse	guard	cat << \\nEOF\nEOF\nls
+refuse	guard	cat <<-\\nEOF\nEOF\nls
+refuse	guard	echo "$\\n(no"de" -v)"
+refuse	guard	echo "$\\n\\n(no"de" -v)"
+refuse	guard	echo "$\\n{x:-$(ls)}"
+refuse	guard	cat <<EOF\n$\\n(no"de" -v)\nEOF
+refuse	guard	cat <<-EOF\n$\\n(no"de" -v)\nEOF
+refuse	guard	echo $\\n(no"de" -v)
+refuse	guard	cat <\\n(no"de" -v)
+refuse	guard	eval "echo \"\$\\\n(no\"de\" -v)\""
+refuse	guard	: ${x:-'}'}; no"de" -v; : \'
+refuse	guard	: ${x:-${y:-'}'}}; no"de" -v; : \'
+refuse	guard	: ${x#'}'}; no"de" -v; : \'
+refuse	guard	: ${x:-$'}'}; no"de" -v; : \'
+refuse	guard	echo "$(: ${x:-'}'}; no"de" -v; : \')"
+allow	guard	cat <<EOF\nhello\nEOF\nls
+allow	guard	cat <<'EOF'\nhello $USER\nEOF\nls
+allow	guard	cat <<"EOF"\nhello $USER\nEOF\nls
+allow	guard	cat <<\EOF\nhello $USER\nEOF\nls
+allow	guard	cat <<-EOF\nhello\nEOF\nls
+allow	guard	cat <<-'EOF'\nhello\nEOF\nls
+allow	guard	cat <<-"EOF"\nhello\nEOF\nls
+allow	guard	cat <<-\EOF\nhello\nEOF\nls
+allow	guard	cat <<END_1\nhello\nEND_1\nls
+allow	guard	cat << 'a.b-c' > out.txt\nhello\na.b-c\nls
+allow	guard	cat <<EOF>out.txt\nhello\nEOF\nls
+allow	guard	cat <<EOF | grep h\nhello\nEOF\nls
+allow	guard	grep -rn \\n  --include=x.md \\n  foo guard \\n  > out.txt
+refuse	guard	echo ${x:-"it's"}
+refuse	guard	echo "${x:-it's}"
+refuse	guard	echo "${x:-${y:-it's}}"
+refuse	guard	cat <<EOF\n${x:-it's}\nEOF\nls
+# 14. A single quote anywhere inside any ${...} is refused, quoted or not, nested included: in a double-quoted
+# pattern bash lets it quote, so a '"' could hide the commands after it. The four rows above were allowed before.
+refuse	guard	echo "${x#'"'}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x%'"'}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x/'"'/b}"; no"de" -v; : "}"}"
+refuse	guard	echo "${x/'a'/b}"
+refuse	guard	echo "${x:-$(echo 'a')}"
+refuse	guard	echo ${x:-$(printf '%s' a)}
+allow	guard	echo "${x:-default}"
+allow	guard	echo ${HOME}
+allow	guard	echo "${HOME}" 'a'
+# 15. GA ruling D-20261223-004: pass 2 accepts only a subset of bash that it parses completely and refuses the rest.
+# The first eight rows are findings 1-4 of READ-pr9-delta5-claude.md. Rows flipped from allow to refuse by this
+# ruling: echo `git status`, case ... esac, A=($x $y), and the four coproc rows.
+refuse	guard	(\\n(1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	: $(\\n(1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	echo $(case x in a) ls ;\\n; x) no"de" -v ;; esac)
+refuse	guard	echo ${\\n no"de" -v; }
+refuse	guard	: $[1<<EOF ]\nno"de" -v\nEOF
+refuse	guard	a[1<<EOF ]=1\nno"de" -v\nEOF
+refuse	guard	echo $(cat <<EOF)\nno"de" -v\nEOF
+refuse	guard	cat <(cat <<EOF)\nno"de" -v\nEOF
+refuse	guard	time a[1<<EOF ]=1\nno"de" -v\nEOF
+refuse	guard	echo "$[1+2]"
+refuse	guard	cat <<EOF\n$[1+2]\nEOF
+refuse	guard	((1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	echo $((1<<2))
+refuse	guard	echo $(( (1+2)*3 ))
+refuse	guard	grep -rn foo\\n  guard
+refuse	guard	ls &\\n& ls
+refuse	guard	echo "a\\nb"
+refuse	guard	ls & git status
+refuse	guard	ls |& grep x
+refuse	guard	ls &>> out
+refuse	guard	ls >| out
+refuse	guard	cat <<< text
+refuse	guard	echo x {fd}> out
+refuse	guard	cat <(ls)
+refuse	guard	ls > >(cat)
+refuse	guard	cat <<A <<B\nA\nB\nls
+refuse	guard	cat <<A "$(cat <<B)"\nA\nB\nls
+refuse	guard	cat <<EOF "a\nb"\nhello\nEOF
+refuse	guard	(cat <<EOF)\nhello\nEOF
+refuse	guard	cat <<EOF\n$(cat <<E\nx\nE\n)\nEOF
+refuse	guard	echo $(cat <<EOF\nx\nEOF)\nno"de" -v\nEOF\n)
+refuse	guard	echo $(cat <<'EOF'\n)\nno"de" -v\nEOF\n)
+refuse	guard	echo $(ls # )\n)
+refuse	guard	cat <<EOF\n`no"de" -v`\nEOF
+refuse	guard	echo $'a'
+refuse	guard	echo $"a"
+refuse	guard	echo $$(ls)
+refuse	guard	echo ${x@P}
+refuse	guard	echo ${ ls; }
+refuse	guard	echo ${x:-<(ls)}
+refuse	guard	echo ${x:-`ls`}
+refuse	guard	echo ${x:-$(no"de" -v)}
+refuse	guard	for ((i=0; i<3; i++)); do ls; done
+refuse	guard	for f do ls; done
+refuse	guard	select f in a b; do ls; done
+refuse	guard	function f { ls; }
+refuse	guard	f() (ls)
+refuse	guard	f() { no"de" -v; }
+refuse	guard	time { ls; }
+refuse	guard	FOO=1 if true; then ls; fi
+refuse	guard	[[ $x =~ ^(a|b)$ ]]
+refuse	guard	[[ a < b ]]
+refuse	guard	[[ -f a && -f b ]]
+refuse	guard	ls !(x)
+refuse	guard	if true; then ls
+refuse	guard	if ls; fi
+refuse	guard	{ ls }
+refuse	guard	ls ;; ls
+refuse	guard	ls )
+refuse	guard	; ls
+refuse	guard	ls &&
+# The everyday commands that must still pass.
+allow	guard	f() { gh --version; }; f
+allow	guard	fetch() { # $1=path\n  git show "HEAD:$1" > "$2" 2>/dev/null\n  echo "$2 exit=$? bytes=$(wc -c < "$2")"\n}\nfetch README.md out
+allow	guard	while IFS= read -r line; do echo "$line"; done < README.md
+allow	guard	git log --oneline | while read -r a b; do echo "$a"; done | head -3
+allow	guard	until [ -f x ]; do sleep 1; done
+allow	guard	if [ -f a ]; then ls a; elif [ -f b ]; then ls b; else ls; fi
+allow	guard	if [ -f a ]\nthen\n  ls a # don't\nfi
+allow	guard	for f in a b\ndo\n  if [ -f "$f" ]; then cat "$f"; fi\ndone > out 2>&1
+allow	guard	{ ls; git status; } > out
+allow	guard	(cd guard && ls) | sort
+allow	guard	! grep -q x README.md
+allow	guard	cd guard && ls || true
+allow	guard	ls &&\n  git status |\n  head -3
+allow	guard	git commit -m "$(cat <<'EOF'\nguard: a title (with parentheses)\n\ndon't stop\nEOF\n)"
+allow	guard	cat > out <<EOF\n$USER ${HOME} $(git rev-parse HEAD) $((1+2)) "x"\nEOF
+allow	guard	grep -n 'a$' README.md; grep -n "a$" README.md
+allow	guard	grep -n foo\|bar README.md
+allow	guard	find . \( -name a -o -name b \) -print
+allow	guard	echo "${f##*/} ${f%.*} ${x//\//_} ${#x} ${x:0:7} ${!x} ${PIPESTATUS[0]} $1 $@ $$ $?"
+allow	guard	n=$(( n + 1 )); echo $n
+allow	guard	echo x >&2
+allow	guard	echo "one \\n two" \\n  three
+allow	guard	[[ $x == a* ]] && echo yes
+allow	guard	time git status
+allow	guard	wc -l < README.md
+allow	guard	echo {a,b} x[1]
