@@ -93,6 +93,25 @@ test("judgeBash refuses what it cannot parse", () => {
   }
 });
 
+// Sizes go up, so a slow pattern fails on the time limit at the first size instead of hanging.
+test("unterminated arithmetic with many names is refused within 200 ms", () => {
+  for (const terms of [10, 100, 5000]) {
+    const command = "echo $((" + Array(terms).fill("$abcdef").join("+") + "(";
+    const start = performance.now();
+    const v = judgeBash(command);
+    const ms = performance.now() - start;
+    assert.equal(v.allow, false, terms + " terms");
+    assert.match(v.reason, /only plain \$\(\(\.\.\.\)\) arithmetic/, terms + " terms");
+    assert.ok(ms < 200, terms + " terms took " + ms + " ms");
+  }
+});
+
+test("valid arithmetic with 200 names is accepted", () => {
+  const names = Array.from({ length: 200 }, (_, i) => (i === 0 ? "$a" : "$b" + i));
+  const v = judgeBash("echo $(( " + names.join(" + ") + " ))");
+  assert.equal(v.allow, true, v.reason);
+});
+
 test("judgeToolCall refuses missing or malformed bash input", () => {
   for (const input of [undefined, null, {}, { command: 42 }]) {
     assert.equal(judgeToolCall("bash", input).allow, false);

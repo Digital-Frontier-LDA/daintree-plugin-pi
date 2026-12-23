@@ -109,7 +109,7 @@ const DESCRIPTOR_COPY = /[0-9]+(?=[ \t\n;&|)]|$)/y;
 // pair of quotes, or a backslash before it, and nothing glued to its end.
 const HEREDOC_DELIMITER = /[ \t]*(?:([A-Za-z_][A-Za-z0-9_.-]*)|'([A-Za-z_][A-Za-z0-9_.-]*)'|"([A-Za-z_][A-Za-z0-9_.-]*)"|\\([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t\n;&|)<>]|$)/y;
 // No parentheses, quotes, "<" or ">": the first ")" can only be the end.
-const ARITHMETIC = /\$\(\((?:[A-Za-z0-9_ \t+*\/%,:?=!&|^~-]|\$[A-Za-z_][A-Za-z0-9_]*|\$\{#?[A-Za-z_][A-Za-z0-9_]*\})*\)\)/y;
+const ARITHMETIC = /\$\(\((?:[A-Za-z0-9_ \t+*\/%,:?=!&|^~-]|\$[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])|\$\{#?[A-Za-z_][A-Za-z0-9_]*\})*\)\)/y;
 const PARAMETER = /\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/y;
 const BRACE_HEAD = /\$\{[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*?$!#-])(?:\[(?:[0-9]+|[@*])\])?/y;
 const BRACE_OPERATOR = /:?[-=?+]|##?|%%?|\/[\/#%]?|\^\^?|,,?|:/y;
