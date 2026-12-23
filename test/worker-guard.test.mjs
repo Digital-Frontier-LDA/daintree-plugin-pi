@@ -65,6 +65,26 @@ test("refusal reason carries the guard banner", () => {
   assert.ok(v.reason.includes("REFUSED by the Pi worker guard"));
 });
 
+test("a refused form comes with a rewrite hint", () => {
+  for (const [command, hint] of [
+    ["echo `ls`", /use \$\(\.\.\.\)/],
+    ["grep foo\\\n  bar", /on one line/],
+    ["echo $[1+2]", /use \$\(\(\.\.\.\)\)/],
+    ["((x+1))", /use \[ a -lt b \]/],
+    ["case x in a) ls ;; esac", /script file/],
+    ["cat <(ls)", /write the output to a file/],
+    ["A=(1 2)", /plain words or a script file/],
+    ["a[1<<EOF ]=1\nls\nEOF", /use plain variables/],
+    ["cat <<E'O'F\nEOF", /use a plain <<'EOF'/],
+    ["cat <<A <<B\nA\nB", /write the text to a file first/],
+    ["ls &", /in the foreground/],
+  ]) {
+    const v = judgeBash(command);
+    assert.equal(v.allow, false, JSON.stringify(command));
+    assert.match(v.reason, hint, JSON.stringify(command));
+  }
+});
+
 test("judgeBash refuses what it cannot parse", () => {
   for (const command of ["echo 'open", 'echo "open', "echo $(ls", "cat <<EOF\nls", "ls \0", "(".repeat(50) + "ls" + ")".repeat(50)]) {
     const v = judgeBash(command);

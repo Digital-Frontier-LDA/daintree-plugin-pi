@@ -170,16 +170,16 @@ allow	guard	2>/dev/null ls
 allow	guard	git status 2>&1
 allow	guard	ls > node
 allow	guard	find . -name "*.py" -exec grep -l curl {} +
-allow	guard	echo `git status`
+refuse	guard	echo `git status`
 allow	guard	echo "$(git status)"
 allow	guard	echo $((1+2))
-allow	guard	case $x in *.md|*.txt) echo doc ;; *) echo other ;; esac
+refuse	guard	case $x in *.md|*.txt) echo doc ;; *) echo other ;; esac
 allow	guard	cat <<'EOF'\ndon't\nEOF\nls
 allow	guard	ls # don't
 allow	guard	[ -f node ] && echo yes
 allow	guard	[[ -f node ]] && echo yes
 allow	guard	bash --version
-allow	guard	A=($x $y); echo ok
+refuse	guard	A=($x $y); echo ok
 # CodeRabbit review of PR 9: five more bypasses, each with variants and the normal use that must still pass.
 # 6. here-document: an unquoted delimiter is compared after backslash-newline joins; refused when shells could disagree on the end
 refuse	guard	cat <<EOF\nEO\\nF\nno"de" -v\nEOF
@@ -210,10 +210,10 @@ refuse	guard	coproc worker case x in a) no"de" -v ;; esac
 refuse	guard	coproc no"de" if true; then ls; fi
 refuse	guard	coproc for case in a; do no"de" -v; done
 refuse	guard	echo $(coproc case x in a) no"de" -v;; esac)
-allow	guard	coproc ls -la
-allow	guard	coproc worker if grep -q x README.md; then ls; fi
-allow	guard	coproc worker [[ -f README.md ]]
-allow	guard	coproc worker ((1+2))
+refuse	guard	coproc ls -la
+refuse	guard	coproc worker if grep -q x README.md; then ls; fi
+refuse	guard	coproc worker [[ -f README.md ]]
+refuse	guard	coproc worker ((1+2))
 # 9. env -S: split by env's rules, and what follows the string belongs to the same command
 refuse	guard	env -S 'A=1\_node --version'
 refuse	guard	env -S'A=1\_node --version'
@@ -324,3 +324,94 @@ refuse	guard	echo "${x:-$(echo 'a')}"
 allow	guard	echo "${x:-default}"
 allow	guard	echo ${HOME}
 allow	guard	echo "${HOME}" 'a'
+# 15. GA ruling D-20261223-004: pass 2 accepts only a subset of bash that it parses completely and refuses the rest.
+# The first eight rows are findings 1-4 of READ-pr9-delta5-claude.md. Rows flipped from allow to refuse by this
+# ruling: echo `git status`, case ... esac, A=($x $y), and the four coproc rows.
+refuse	guard	(\\n(1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	: $(\\n(1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	echo $(case x in a) ls ;\\n; x) no"de" -v ;; esac)
+refuse	guard	echo ${\\n no"de" -v; }
+refuse	guard	: $[1<<EOF ]\nno"de" -v\nEOF
+refuse	guard	a[1<<EOF ]=1\nno"de" -v\nEOF
+refuse	guard	echo $(cat <<EOF)\nno"de" -v\nEOF
+refuse	guard	cat <(cat <<EOF)\nno"de" -v\nEOF
+refuse	guard	time a[1<<EOF ]=1\nno"de" -v\nEOF
+refuse	guard	echo "$[1+2]"
+refuse	guard	cat <<EOF\n$[1+2]\nEOF
+refuse	guard	((1<<EOF ))\nno"de" -v\nEOF
+refuse	guard	echo $((1<<2))
+refuse	guard	echo $(( (1+2)*3 ))
+refuse	guard	grep -rn foo\\n  guard
+refuse	guard	ls &\\n& ls
+refuse	guard	echo "a\\nb"
+refuse	guard	ls & git status
+refuse	guard	ls |& grep x
+refuse	guard	ls &>> out
+refuse	guard	ls >| out
+refuse	guard	cat <<< text
+refuse	guard	echo x {fd}> out
+refuse	guard	cat <(ls)
+refuse	guard	ls > >(cat)
+refuse	guard	cat <<A <<B\nA\nB\nls
+refuse	guard	cat <<A "$(cat <<B)"\nA\nB\nls
+refuse	guard	cat <<EOF "a\nb"\nhello\nEOF
+refuse	guard	(cat <<EOF)\nhello\nEOF
+refuse	guard	cat <<EOF\n$(cat <<E\nx\nE\n)\nEOF
+refuse	guard	echo $(cat <<EOF\nx\nEOF)\nno"de" -v\nEOF\n)
+refuse	guard	echo $(cat <<'EOF'\n)\nno"de" -v\nEOF\n)
+refuse	guard	echo $(ls # )\n)
+refuse	guard	cat <<EOF\n`no"de" -v`\nEOF
+refuse	guard	echo $'a'
+refuse	guard	echo $"a"
+refuse	guard	echo $$(ls)
+refuse	guard	echo ${x@P}
+refuse	guard	echo ${ ls; }
+refuse	guard	echo ${x:-<(ls)}
+refuse	guard	echo ${x:-`ls`}
+refuse	guard	echo ${x:-$(no"de" -v)}
+refuse	guard	for ((i=0; i<3; i++)); do ls; done
+refuse	guard	for f do ls; done
+refuse	guard	select f in a b; do ls; done
+refuse	guard	function f { ls; }
+refuse	guard	f() (ls)
+refuse	guard	f() { no"de" -v; }
+refuse	guard	time { ls; }
+refuse	guard	FOO=1 if true; then ls; fi
+refuse	guard	[[ $x =~ ^(a|b)$ ]]
+refuse	guard	[[ a < b ]]
+refuse	guard	[[ -f a && -f b ]]
+refuse	guard	ls !(x)
+refuse	guard	if true; then ls
+refuse	guard	if ls; fi
+refuse	guard	{ ls }
+refuse	guard	ls ;; ls
+refuse	guard	ls )
+refuse	guard	; ls
+refuse	guard	ls &&
+# The everyday commands that must still pass.
+allow	guard	f() { gh --version; }; f
+allow	guard	fetch() { # $1=path\n  git show "HEAD:$1" > "$2" 2>/dev/null\n  echo "$2 exit=$? bytes=$(wc -c < "$2")"\n}\nfetch README.md out
+allow	guard	while IFS= read -r line; do echo "$line"; done < README.md
+allow	guard	git log --oneline | while read -r a b; do echo "$a"; done | head -3
+allow	guard	until [ -f x ]; do sleep 1; done
+allow	guard	if [ -f a ]; then ls a; elif [ -f b ]; then ls b; else ls; fi
+allow	guard	if [ -f a ]\nthen\n  ls a # don't\nfi
+allow	guard	for f in a b\ndo\n  if [ -f "$f" ]; then cat "$f"; fi\ndone > out 2>&1
+allow	guard	{ ls; git status; } > out
+allow	guard	(cd guard && ls) | sort
+allow	guard	! grep -q x README.md
+allow	guard	cd guard && ls || true
+allow	guard	ls &&\n  git status |\n  head -3
+allow	guard	git commit -m "$(cat <<'EOF'\nguard: a title (with parentheses)\n\ndon't stop\nEOF\n)"
+allow	guard	cat > out <<EOF\n$USER ${HOME} $(git rev-parse HEAD) $((1+2)) "x"\nEOF
+allow	guard	grep -n 'a$' README.md; grep -n "a$" README.md
+allow	guard	grep -n foo\|bar README.md
+allow	guard	find . \( -name a -o -name b \) -print
+allow	guard	echo "${f##*/} ${f%.*} ${x//\//_} ${#x} ${x:0:7} ${!x} ${PIPESTATUS[0]} $1 $@ $$ $?"
+allow	guard	n=$(( n + 1 )); echo $n
+allow	guard	echo x >&2
+allow	guard	echo "one \\n two" \\n  three
+allow	guard	[[ $x == a* ]] && echo yes
+allow	guard	time git status
+allow	guard	wc -l < README.md
+allow	guard	echo {a,b} x[1]

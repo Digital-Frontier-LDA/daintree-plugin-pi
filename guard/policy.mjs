@@ -8,13 +8,14 @@
 //  1. hookRefusedWord: the exact port of the fleet hook
 //     ~/.daintree/ga-shared/policy/no-interpreter-hook.sh (1da32ec5). It is the
 //     floor: the guard is never looser than the hook.
-//  2. scanScript + judgeWords: reads the command the way the shell does (quotes,
-//     substitutions, redirections, here-documents, reserved words, wrapper
-//     options) to find the real command word, which pass 1 often misses
-//     (GA ruling D-20261222-221).
+//  2. Parser + judgeWords: parses a small subset of bash completely, refuses
+//     anything outside it with a rewrite hint, and judges the real command word
+//     of every command, which pass 1 often misses (GA rulings D-20261222-221
+//     and D-20261223-004).
 //
 // Fail-closed: input that is not a string or cannot be parsed is refused, and
-// any thrown error becomes a refusal. README.md lists what this can't catch.
+// any thrown error becomes a refusal. This catches mistakes; it is not a
+// security boundary. README.md lists what it can't catch.
 
 export const ALLOWED_TOOLS = ["read", "edit", "write", "grep", "find", "ls"];
 
@@ -72,306 +73,541 @@ function hookRefusedWord(command) {
 }
 
 // ---------------------------------------------------------------------------
-// Pass 2, scanner: splits shell text into simple commands and hands each one's
-// words to judgeWords. Substitutions are scanned as commands wherever they are.
+// Pass 2, parser: accepts a small subset of bash that it parses completely, and
+// refuses everything else with a hint on how to rewrite the command
+// (GA ruling D-20261223-004). When a form is missing here, the answer is a
+// refusal, never a guess: don't add a form unless it is parsed in full.
 //
-// A word is { text, quoted, odd, glob, assign, escapes }:
+//   script    lists of pipelines joined by ; newline && || |, with # comments
+//   command   assignments, words and redirections; { }, ( ), if, while, until,
+//             "for NAME in words", "NAME() { ...; }", and [[ words ]]
+//   word      plain characters, \x, '...', "...", $NAME, ${NAME}, ${NAME:-word}
+//             and the like, $(script), $((plain arithmetic))
+//   redirect  < > >> &> N>&M, and one <<WORD or <<-WORD per line
+//
+// Each simple command's words go to judgeWords. A word is
+// { text, quoted, odd, glob, assign }:
 //   text     the word with its quotes removed; expansions are kept as written
 //   quoted   some part was quoted or escaped (so it is no reserved word)
 //   odd      has an expansion or a backslash outside quotes
 //   glob     has an unquoted * ? [ or {
-//   assign   NAME=value
-//   escapes  has $'...' escapes, which are not decoded here
+//   assign   NAME=value or NAME+=value
 
-const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false, escapes: false });
+const newWord = () => ({ text: "", quoted: false, odd: false, glob: false, assign: false });
 
 const BACKTICK = "\x60";
 const MAX_DEPTH = 12;
-const REDIRECTION = /<<<|<<-?|<>|<&|<|&>>|&>|>>|>&|>\||>/y;
-// The only here-document delimiters accepted, matched on the raw source right after
-// "<<" or "<<-": a bare word of these characters, the same wholly inside one pair of
-// quotes, or a backslash before it. The word must end there ("EOF<(x)" is one word).
-const HEREDOC_DELIMITER = /[ \t]*(?:[A-Za-z0-9_.-]+|'[A-Za-z0-9_.-]+'|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)(?=[ \t\n;&|)]|[<>](?!\()|$)/y;
 
-const ASSIGN_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\[[^]*\])?\+?$/;
+const RESERVED = /(?:if|then|elif|else|fi|do|done|while|until|for|case|esac|select|function|coproc|\[\[|\{|\}|!(?=[ \t]))(?=[ \t\n;&|()<>]|$)/y;
+const FUNCTION_HEAD = /[A-Za-z_][A-Za-z0-9_-]*[ \t]*\([ \t]*\)/y;
+const FOR_HEAD = /for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in(?=[ \t\n;])/y;
+const SUBSCRIPT = /[A-Za-z_][A-Za-z0-9_]*\[/y;
+const REDIRECTION = /([0-9]*)(<<<|<<-|<<|<>|<&|<|>>|>&|>\||>)|()(&>>|&>)/y;
+const NAMED_DESCRIPTOR = /\{[A-Za-z_][A-Za-z0-9_]*\}[<>]/y;
+const DESCRIPTOR_COPY = /[0-9]+(?=[ \t\n;&|)]|$)/y;
+// A here-document delimiter: a bare word of these characters, the same wholly inside one
+// pair of quotes, or a backslash before it, and nothing glued to its end.
+const HEREDOC_DELIMITER = /[ \t]*(?:([A-Za-z_][A-Za-z0-9_.-]*)|'([A-Za-z_][A-Za-z0-9_.-]*)'|"([A-Za-z_][A-Za-z0-9_.-]*)"|\\([A-Za-z_][A-Za-z0-9_.-]*))(?=[ \t\n;&|)<>]|$)/y;
+// No parentheses, quotes, "<" or ">": the first ")" can only be the end.
+const ARITHMETIC = /\$\(\((?:[A-Za-z0-9_ \t+*\/%,:?=!&|^~-]|\$[A-Za-z_][A-Za-z0-9_]*|\$\{#?[A-Za-z_][A-Za-z0-9_]*\})*\)\)/y;
+const PARAMETER = /\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/y;
+const BRACE_HEAD = /\$\{[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*?$!#-])(?:\[(?:[0-9]+|[@*])\])?/y;
+const BRACE_OPERATOR = /:?[-=?+]|##?|%%?|\/[\/#%]?|\^\^?|,,?|:/y;
 
-// Scans a separate piece of shell text (a -c string, a backtick body...).
-// The shell drops a backslash-newline before it reads the next character, so one right
-// after "$", "<" or ">" can build an operator or an expansion that the scanner doesn't
-// see. It is refused in the raw text, whatever quotes or here-document it is in.
+const HINT_CONTINUATION = "a backslash at the end of a line is accepted only after a space: write the command on one line";
+const HINT_BACKTICK = "backtick substitution isn't accepted: use $(...), or single quotes if the backtick is plain text";
+const HINT_ARITHMETIC = "only plain $((...)) arithmetic without parentheses, quotes, '<' or '>' is accepted: compute it in smaller steps, or compare with [ a -lt b ]";
+const HINT_BRACE = "only plain ${NAME}, ${NAME:-word} and similar are accepted, without quotes, backslashes, parentheses, '<' or '>' inside: put the value in a variable first";
+const HINT_PROCESS = "process substitution <(...) or >(...) isn't accepted: write the output to a file first, or use a pipe";
+const HINT_HEREDOC_NESTED = "only one here-document at a time is accepted, ended before its command, substitution or subshell ends: write the text to a file first, one command per file";
+const HINT_COMPOUND = {
+  case: "'case' isn't accepted: use if [ ... ]; then ...; elif ...; fi, or a script file",
+  select: "'select' isn't accepted: use a for loop",
+  function: "'function NAME' isn't accepted: write NAME() { ...; }",
+  coproc: "'coproc' isn't accepted: run the command on its own, or use a pipe",
+};
+
+// Judges a separate piece of shell text (the command itself, a -c string, eval's text...).
 function scanText(text, depth) {
-  if (/[$<>]\\\n/.test(text)) refuse("a line continuation right after '$', '<' or '>' can't be judged");
-  scanScript(text, 0, null, { heredocs: [], depth }, false);
+  new Parser(text, depth).script();
 }
 
-// Scans from i to the closing character (")" or null for the end of the text)
-// and returns the index after it. With data = true (arithmetic, array values)
-// the words are not commands; substitutions inside them still are.
-function scanScript(s, start, close, ctx, data) {
-  ctx.depth += 1;
-  if (ctx.depth > MAX_DEPTH) refuse("the command is nested too deeply to judge");
-
-  let i = start;
-  let words = [];
-  let word = null;
-  let redirect = null;      // set while the next word is a redirection's target
-  let caseDepth = 0;
-  let inPattern = false;    // between "case x in" or ";;" and the pattern's ")"
-
-  const current = () => (word ??= newWord());
-  const endWord = () => {
-    if (!word) return;
-    if (redirect?.heredoc) {
-      ctx.heredocs.push({ end: word.text, stripTabs: redirect.stripTabs, literal: word.quoted });
-    } else if (!redirect) words.push(word);
-    redirect = null;
-    word = null;
-  };
-  const endCommand = () => {
-    endWord();
-    redirect = null;
-    const done = words;
-    words = [];
-    if (data) return;
-    const keyword = caseKeyword(done);
-    if (keyword === "case") { caseDepth += 1; inPattern = true; }
-    else if (keyword === "esac") { caseDepth = Math.max(0, caseDepth - 1); inPattern = false; }
-    else if (!inPattern) judgeWords(done, ctx.depth);
-  };
-
-  while (i < s.length) {
-    const c = s[i];
-    const next = s[i + 1];
-
-    if (c === " " || c === "\t") { endWord(); i += 1; continue; }
-    if (c === "\n") { endCommand(); i = skipHeredocs(s, i + 1, ctx); continue; }
-    if (c === "#" && !word) { while (i < s.length && s[i] !== "\n") i += 1; continue; }
-
-    // Quotes, escapes, expansions.
-    if (c === "\\") {
-      if (next !== "\n") {
-        const w = current();
-        w.quoted = true;
-        w.odd = true;
-        w.text += next ?? "";
-      }
-      i += 2;
-      continue;
-    }
-    if (c === "'") {
-      const end = s.indexOf("'", i + 1);
-      if (end < 0) refuse("unterminated quote");
-      const w = current();
-      w.quoted = true;
-      w.text += s.slice(i + 1, end);
-      i = end + 1;
-      continue;
-    }
-    if (c === '"') {
-      const w = current();
-      w.quoted = true;
-      i = scanQuoted(s, i + 1, '"', w, ctx);
-      continue;
-    }
-    if (c === "$" && next === "'") {
-      let end = i + 2;
-      while (end < s.length && s[end] !== "'") end += s[end] === "\\" ? 2 : 1;
-      if (end >= s.length) refuse("unterminated quote");
-      const w = current();
-      const body = s.slice(i + 2, end);
-      w.quoted = true;
-      w.odd = true;
-      if (body.includes("\\")) w.escapes = true;
-      w.text += body;
-      i = end + 1;
-      continue;
-    }
-    if (c === "$" || c === BACKTICK) {
-      const w = current();
-      w.odd = true;
-      const end = scanExpansion(s, i, w, ctx, false);
-      if (end) i = end;
-      else {
-        w.text += c;
-        i += 1;
-      }
-      continue;
-    }
-
-    // Process substitution and redirections.
-    if ((c === "<" || c === ">") && next === "(") {
-      const w = current();
-      w.odd = true;
-      const end = scanScript(s, i + 2, ")", ctx, false);
-      w.text += s.slice(i, end);
-      i = end;
-      continue;
-    }
-    REDIRECTION.lastIndex = i;
-    const op = REDIRECTION.exec(s)?.[0];
-    if (op) {
-      // A number or {name} glued to the operator is a file descriptor.
-      if (word && !word.quoted && /^([0-9]+|\{[A-Za-z0-9_]+\})$/.test(word.text)) word = null;
-      else endWord();
-      redirect = { heredoc: !data && (op === "<<" || op === "<<-"), stripTabs: op === "<<-" };
-      i += op.length;
-      if (redirect.heredoc) {
-        HEREDOC_DELIMITER.lastIndex = i;
-        if (!HEREDOC_DELIMITER.test(s)) refuse("a here-document delimiter other than EOF, 'EOF', \"EOF\" or \\EOF can't be judged");
-      }
-      continue;
-    }
-
-    // Separators and parentheses.
-    if (c === ";" || c === "&" || c === "|") {
-      endCommand();
-      i += 1;
-      if (c === ";" && (s[i] === ";" || s[i] === "&" || s[i] === "|")) {  // ;; ;& ;;& ;|
-        while (s[i] === ";" || s[i] === "&" || s[i] === "|") i += 1;
-        if (caseDepth > 0) inPattern = true;
-      }
-      continue;
-    }
-    if (c === "(") {
-      if (word?.assign && word.text.endsWith("=")) {  // NAME=(values)
-        const end = scanScript(s, i + 1, ")", ctx, true);
-        word.text += s.slice(i, end);
-        i = end;
-      } else if (data) {
-        endWord();
-        i = scanScript(s, i + 1, ")", ctx, true);
-      } else {
-        endCommand();
-        i = inPattern ? i + 1 : scanParen(s, i, ctx);  // "(pattern)" or a subshell
-      }
-      continue;
-    }
-    if (c === ")") {
-      endCommand();
-      i += 1;
-      if (inPattern) { inPattern = false; continue; }
-      if (close === ")") { ctx.depth -= 1; return i; }
-      continue;
-    }
-
-    const w = current();
-    if (c === "*" || c === "?" || c === "[" || c === "{") w.glob = true;
-    if (c === "=" && !w.quoted && ASSIGN_NAME.test(w.text)) w.assign = true;
-    w.text += c;
-    i += 1;
+class Parser {
+  constructor(text, depth, inBody = false) {
+    this.s = text;
+    this.i = 0;
+    this.depth = depth;
+    this.inBody = inBody;       // the text is a here-document's body
+    this.substitutions = 0;     // how many $(...) are open
+    this.heredoc = null;        // opened on this line, its body not read yet
+    this.enter();
   }
 
-  endCommand();
-  if (close) refuse("unterminated substitution or subshell");
-  if (ctx.heredocs.length > 0) refuse("unterminated here-document");
-  ctx.depth -= 1;
-  return i;
-}
-
-// s[i] is "(". Arithmetic only if it closes with an adjacent "))"; otherwise
-// the shell runs it as commands, so it is scanned again as commands.
-function scanParen(s, i, ctx) {
-  if (s[i + 1] === "(") {
-    const pending = ctx.heredocs.length;
-    const end = scanScript(s, i + 2, ")", ctx, true);
-    if (s[end] === ")") return end + 1;
-    ctx.heredocs.length = pending;
+  enter() {
+    this.depth += 1;
+    if (this.depth > MAX_DEPTH) refuse("the command is nested too deeply to judge: split it into separate commands");
   }
-  return scanScript(s, i + 1, ")", ctx, false);
-}
 
-// Text where only backslash, "$" and backticks are special: a double-quoted
-// string, a parameter expansion's body (end "}") or a here-document (end null).
-// Single quotes are plain text here; scanExpansion refuses any inside ${...}.
-function scanQuoted(s, start, end, word, ctx) {
-  let i = start;
-  while (i < s.length) {
-    const c = s[i];
-    if (c === end) return i + 1;
-    if (c === "\\" && i + 1 < s.length) {
-      const next = s[i + 1];
-      if (next !== "\n") word.text += "$\"\\\x60".includes(next) ? next : c + next;
-      i += 2;
-      continue;
-    }
-    if (end === "}" && c === '"') { i = scanQuoted(s, i + 1, '"', word, ctx); continue; }
-    const after = scanExpansion(s, i, word, ctx, end === '"');
-    if (after) { i = after; continue; }
-    word.text += c;
-    i += 1;
+  // Matches a sticky pattern at the current position, without moving.
+  match(pattern) {
+    pattern.lastIndex = this.i;
+    return pattern.exec(this.s);
   }
-  if (end) refuse("unterminated quote or expansion");
-  return i;
-}
 
-// Scans the substitution or parameter expansion at i, keeps its source text in
-// the word and returns the index after it; returns 0 if there is none at i.
-function scanExpansion(s, i, word, ctx, inDoubleQuotes) {
-  let end = 0;
-  if (s[i] === BACKTICK) {
-    const escapable = inDoubleQuotes ? "$\\\x60\"" : "$\\\x60";
-    let body = "";
-    end = i + 1;
-    while (end < s.length && s[end] !== BACKTICK) {
-      if (s[end] === "\\" && end + 1 < s.length && escapable.includes(s[end + 1])) end += 1;
-      body += s[end];
-      end += 1;
-    }
-    if (end >= s.length) refuse("unterminated backtick");
-    end += 1;
-    scanText(body, ctx.depth);
-  } else if (s[i] === "$" && s[i + 1] === "(") {
-    end = scanParen(s, i + 1, ctx);
-  } else if (s[i] === "$" && s[i + 1] === "{") {
-    if (/[\s|]/.test(s[i + 2] ?? "")) refuse("a brace command substitution can't be judged");
-    end = scanQuoted(s, i + 2, "}", newWord(), ctx);
-    // Whether a single quote quotes here depends on the operator and the quotes around it, and
-    // one that does can hide the real "}". The scan is right up to the first one, so that one is
-    // always in this slice, however deeply nested or escaped it is.
-    if (s.slice(i + 2, end).includes("'")) refuse("a single quote inside ${...} can't be judged");
-  } else {
-    return 0;
+  reserved() {
+    return this.match(RESERVED)?.[0];
   }
-  word.text += s.slice(i, end);
-  return end;
-}
 
-// Skips the bodies of the here-documents opened on the line that just ended.
-// Substitutions in an unquoted body run, so they are scanned. In an unquoted
-// document a backslash-newline joins two lines before the delimiter is compared.
-function skipHeredocs(s, start, ctx) {
-  let i = start;
-  for (const doc of ctx.heredocs.splice(0)) {
-    const strip = (text) => (doc.stripTabs ? text.replace(/^\t+/, "") : text);
-    const bodyStart = i;
+  expect(keyword) {
+    this.skipBlanks();
+    if (this.reserved() !== keyword) refuse("the command can't be parsed ('" + keyword + "' expected): write it more simply, one command per line");
+    this.i += keyword.length;
+  }
+
+  // --- Blanks, comments, line ends
+
+  // Skips blanks, accepted line continuations and a comment. Called only between tokens.
+  skipBlanks() {
+    const { s } = this;
     for (;;) {
-      if (i >= s.length) refuse("unterminated here-document");
-      const lineStart = i;
+      const c = s[this.i];
+      if (c === " " || c === "\t") this.i += 1;
+      else if (c === "\\" && s[this.i + 1] === "\n") {
+        this.checkContinuation();
+        this.i += 2;
+      } else if (c === "#") {
+        const start = this.i;
+        while (this.i < s.length && s[this.i] !== "\n") this.i += 1;
+        // Old shells look for the closing ")" inside comments too.
+        if (this.substitutions > 0 && /[()'"\x60]/.test(s.slice(start, this.i))) {
+          refuse("a comment with quotes or parentheses inside $(...) can't be judged: remove the comment");
+        }
+      } else return;
+    }
+  }
+
+  // The shell drops a backslash-newline before it reads the next character, so one inside a
+  // token can build an operator. After a blank or a line start there is no token to split.
+  checkContinuation() {
+    if (this.i > 0 && !" \t\n".includes(this.s[this.i - 1])) refuse(HINT_CONTINUATION);
+  }
+
+  skipNewlines() {
+    for (;;) {
+      this.skipBlanks();
+      if (this.s[this.i] !== "\n") return;
+      this.newline();
+    }
+  }
+
+  newline() {
+    const doc = this.heredoc;
+    if (doc && this.s.slice(doc.from, this.i).includes("\n")) {
+      refuse("a line break between a here-document's <<WORD and the end of its line can't be judged: put the whole command on that line");
+    }
+    this.i += 1;
+    this.heredoc = null;
+    if (doc) this.heredocBody(doc);
+  }
+
+  // --- Lists and pipelines
+
+  script() {
+    this.list([]);
+    if (this.i < this.s.length) refuse("the command can't be parsed (unexpected '" + this.s[this.i] + "'): write it more simply, one command per line");
+    if (this.heredoc) refuse("unterminated here-document: end it with its delimiter alone on a line");
+  }
+
+  // Parses commands up to the end, a ")" or one of the reserved words in stop, which is not
+  // consumed. Returns how many there were.
+  list(stop) {
+    let count = 0;
+    this.skipNewlines();
+    while (this.i < this.s.length && this.s[this.i] !== ")" && !stop.includes(this.reserved())) {
+      this.andOr();
+      count += 1;
+      this.skipBlanks();
+      const c = this.s[this.i];
+      if (c === ";") this.i += 1;
+      else if (c === "&") refuse("a background command (&) isn't accepted: run it in the foreground");
+      else if (c !== "\n") break;
+      this.skipNewlines();
+    }
+    return count;
+  }
+
+  // A list that must have a command, then the reserved word that ends it.
+  block(stop) {
+    if (this.list(stop) === 0) refuse("a command is missing: write it more simply, one command per line");
+  }
+
+  andOr() {
+    this.pipeline();
+    for (;;) {
+      this.skipBlanks();
+      if (!this.s.startsWith("&&", this.i) && !this.s.startsWith("||", this.i)) return;
+      this.i += 2;
+      this.skipNewlines();
+      this.pipeline();
+    }
+  }
+
+  pipeline() {
+    this.skipBlanks();
+    if (this.reserved() === "!") this.i += 1;
+    this.command();
+    for (;;) {
+      this.skipBlanks();
+      if (this.s[this.i] !== "|" || this.s[this.i + 1] === "|") return;
+      if (this.s[this.i + 1] === "&") refuse("'|&' isn't accepted: use 2>&1 |");
+      this.i += 1;
+      this.skipNewlines();
+      this.command();
+    }
+  }
+
+  // --- Commands
+
+  command() {
+    this.skipBlanks();
+    if (this.s[this.i] === "(") {
+      if (this.s[this.i + 1] === "(") refuse("'((' isn't accepted: use [ a -lt b ] or x=$((x+1)), and a space between two subshell parentheses");
+      this.i += 1;
+      this.enter();
+      this.block([]);
+      this.closeParen();
+      this.depth -= 1;
+      return this.redirections();
+    }
+    const keyword = this.reserved();
+    if (keyword === undefined || keyword === "[[") {
+      const head = this.match(FUNCTION_HEAD);
+      if (!head) return this.simple();
+      this.i += head[0].length;
+      this.skipNewlines();
+      if (this.reserved() !== "{") refuse("a function's body must be in braces: write NAME() { ...; }");
+      return this.compound("{");
+    }
+    if (Object.hasOwn(HINT_COMPOUND, keyword)) refuse(HINT_COMPOUND[keyword]);
+    this.compound(keyword);
+  }
+
+  compound(keyword) {
+    this.enter();
+    if (keyword === "for") {
+      const head = this.match(FOR_HEAD);
+      if (!head) refuse("only 'for NAME in words; do ...; done' is accepted: write the loop that way");
+      this.i += head[0].length;
+      do this.skipBlanks(); while (this.word());
+      if (this.s[this.i] !== ";" && this.s[this.i] !== "\n") refuse("only 'for NAME in words; do ...; done' is accepted: write the loop that way");
+      if (this.s[this.i] === ";") this.i += 1;
+      this.skipNewlines();
+      this.expect("do");
+      this.block(["done"]);
+      this.expect("done");
+    } else if (keyword === "while" || keyword === "until") {
+      this.i += keyword.length;
+      this.block(["do"]);
+      this.expect("do");
+      this.block(["done"]);
+      this.expect("done");
+    } else if (keyword === "if") {
+      this.i += 2;
+      this.block(["then"]);
+      this.expect("then");
+      this.block(["elif", "else", "fi"]);
+      while (this.reserved() === "elif") {
+        this.i += 4;
+        this.block(["then"]);
+        this.expect("then");
+        this.block(["elif", "else", "fi"]);
+      }
+      if (this.reserved() === "else") {
+        this.i += 4;
+        this.block(["fi"]);
+      }
+      this.expect("fi");
+    } else if (keyword === "{") {
+      this.i += 1;
+      this.block(["}"]);
+      this.expect("}");
+    } else {
+      refuse("the command can't be parsed (unexpected '" + keyword + "'): write it more simply, one command per line");
+    }
+    this.depth -= 1;
+    this.redirections();
+  }
+
+  // The ")" of a subshell or a substitution.
+  closeParen() {
+    if (this.s[this.i] !== ")") refuse("unterminated substitution or subshell: write the command more simply");
+    if (this.heredoc) refuse(HINT_HEREDOC_NESTED);
+    this.i += 1;
+  }
+
+  simple() {
+    const words = [];
+    let redirected = false;
+    for (;;) {
+      this.skipBlanks();
+      if (this.redirection()) { redirected = true; continue; }
+      // Where an assignment can stand, bash reads NAME[...] to its "]", operators included.
+      if (words.every((w) => w.assign || /^(time|-p|--)$/.test(w.text)) && this.match(SUBSCRIPT)) {
+        refuse("an array element (NAME[...]) at the start of a command isn't accepted: use plain variables");
+      }
+      const word = this.word();
+      if (!word) break;
+      words.push(word);
+    }
+    if (this.s[this.i] === "(") refuse("a '(' after a word isn't accepted: quote it if it is text; for an array or an extended glob use plain words or a script file");
+    if (words.length === 0) {
+      if (!redirected) refuse("a command is missing: write it more simply, one command per line");
+      return;
+    }
+    if (reserved(words[0]) === "[[") {
+      if (redirected || words.findIndex((w) => reserved(w) === "]]") !== words.length - 1) {
+        refuse("only a simple [[ ... ]] on one line is accepted, without &&, ||, <, > or parentheses: use [ ... ] && [ ... ]");
+      }
+      return;
+    }
+    judgeWords(words, this.depth);
+  }
+
+  // --- Redirections
+
+  redirections() {
+    do this.skipBlanks(); while (this.redirection());
+  }
+
+  // Parses one redirection; returns false if there is none here.
+  redirection() {
+    if (this.match(NAMED_DESCRIPTOR)) refuse("a {name}> redirection isn't accepted: use a plain > file");
+    const found = this.match(REDIRECTION);
+    if (!found) return false;
+    const op = found[2] ?? found[4];
+    this.i += found[0].length;
+    if (this.s[this.i] === "(") refuse(HINT_PROCESS);
+    if (op === "<<" || op === "<<-") {
+      if (this.heredoc || this.inBody) refuse(HINT_HEREDOC_NESTED);
+      const word = this.match(HEREDOC_DELIMITER);
+      if (!word) refuse("a here-document delimiter other than EOF, 'EOF', \"EOF\" or \\EOF can't be judged: use a plain <<'EOF'");
+      this.i += word[0].length;
+      this.heredoc = {
+        end: word[1] ?? word[2] ?? word[3] ?? word[4],
+        literal: word[1] === undefined,
+        stripTabs: op === "<<-",
+        from: this.i,
+      };
+      return true;
+    }
+    if (op === ">&") {
+      const copy = this.match(DESCRIPTOR_COPY);
+      if (!copy) refuse("only a number is accepted after '>&', as in 2>&1: use &> file or > file 2>&1");
+      this.i += copy[0].length;
+      return true;
+    }
+    if (op === "<<<") refuse("a here-string (<<<) isn't accepted: use printf '%s\\n' \"text\" | command");
+    if (op === "&>>") refuse("'&>>' isn't accepted: use >> file 2>&1");
+    if (op === ">|") refuse("'>|' isn't accepted: use >");
+    if (op === "<>" || op === "<&") refuse("'" + op + "' isn't accepted: use a plain < file");
+    this.skipBlanks();
+    if (!this.word()) refuse("a redirection has no file: write it as > file");
+    return true;
+  }
+
+  // Reads a here-document's body, from the line after the one that opened it. Substitutions in
+  // an unquoted body run, so they are parsed. In an unquoted document a backslash-newline joins
+  // two lines before the delimiter is compared.
+  heredocBody(doc) {
+    const { s } = this;
+    const strip = (text) => (doc.stripTabs ? text.replace(/^\t+/, "") : text);
+    const bodyStart = this.i;
+    for (;;) {
+      if (this.i >= s.length) refuse("unterminated here-document: end it with its delimiter alone on a line");
+      const lineStart = this.i;
       const pieces = [];
       for (let continued = true; continued;) {
-        const newline = s.indexOf("\n", i);
+        const newline = s.indexOf("\n", this.i);
         const lineEnd = newline < 0 ? s.length : newline;
-        const piece = s.slice(i, lineEnd);
-        i = Math.min(lineEnd + 1, s.length);
+        const piece = s.slice(this.i, lineEnd);
+        this.i = Math.min(lineEnd + 1, s.length);
         // An odd number of trailing backslashes: the last one escapes the newline.
         // Counted by a backward scan: /\\*$/ is quadratic on a long run of backslashes.
         let backslashes = 0;
         while (backslashes < piece.length && piece[piece.length - 1 - backslashes] === "\\") backslashes += 1;
         continued = !doc.literal && newline >= 0 && backslashes % 2 === 1;
         pieces.push(continued ? piece.slice(0, -1) : piece);
-        if (i >= s.length) break;
+        if (this.i >= s.length) break;
       }
-      if (strip(pieces.join("")) === doc.end) {
-        if (!doc.literal) scanQuoted(s.slice(bodyStart, lineStart), 0, null, newWord(), { heredocs: [], depth: ctx.depth });
-        break;
+      const line = strip(pieces.join(""));
+      if (line === doc.end) {
+        const body = s.slice(bodyStart, lineStart);
+        if (this.substitutions > 0) checkParentheses(body);
+        if (!doc.literal) new Parser(body, this.depth, true).body();
+        return;
       }
       // Shells could disagree on whether a joined line like these is the end.
       if (pieces.length > 1 && (strip(pieces[pieces.length - 1]) === doc.end || pieces.map(strip).join("") === doc.end)) {
-        refuse("a line continuation makes the here-document's end unclear");
+        refuse("a line continuation makes the here-document's end unclear: remove the backslash at the end of the line");
+      }
+      // Some versions of bash end the document at "EOF)" inside $(...).
+      if (this.substitutions > 0 && line.startsWith(doc.end) && line.includes(")")) {
+        refuse("a here-document's end inside $(...) must be alone on its line: put the ')' on the next line");
       }
     }
   }
-  return i;
+
+  // The text of an unquoted here-document, where only backslash, "$" and backticks are special.
+  body() {
+    while (this.i < this.s.length) {
+      const c = this.s[this.i];
+      if (c === "\\") this.i += 2;
+      else if (c === BACKTICK) refuse("a backtick in a here-document runs a command: quote the delimiter, as in <<'EOF'");
+      else if (c === "$") this.dollar(true);
+      else this.i += 1;
+    }
+  }
+
+  // --- Words
+
+  // Parses the word here; returns null if there is none.
+  word() {
+    const { s } = this;
+    const word = newWord();
+    const start = this.i;
+    while (this.i < s.length) {
+      const c = s[this.i];
+      if (" \t\n;&|()<>".includes(c)) break;
+      if (c === "\\") {
+        const next = s[this.i + 1];
+        if (next === "\n") refuse(HINT_CONTINUATION);
+        if (next === undefined) refuse("a backslash at the end of the command can't be judged: remove it");
+        word.quoted = true;
+        word.odd = true;
+        word.text += next;
+        this.i += 2;
+      } else if (c === "'") {
+        const end = s.indexOf("'", this.i + 1);
+        if (end < 0) refuse("unterminated quote: close it, or put the text in a file");
+        word.quoted = true;
+        word.text += s.slice(this.i + 1, end);
+        this.i = end + 1;
+      } else if (c === '"') {
+        word.quoted = true;
+        this.doubleQuoted(word);
+      } else if (c === BACKTICK) {
+        refuse(HINT_BACKTICK);
+      } else if (c === "$") {
+        word.odd = true;
+        const from = this.i;
+        this.dollar(false);
+        word.text += s.slice(from, this.i);
+      } else {
+        if (c < " " || c === "\x7f") refuse("a control character outside quotes can't be judged: remove it");
+        if ("*?[{".includes(c)) word.glob = true;
+        if (c === "=" && !word.quoted && /^[A-Za-z_][A-Za-z0-9_]*\+?$/.test(word.text)) word.assign = true;
+        word.text += c;
+        this.i += 1;
+      }
+    }
+    return this.i > start ? word : null;
+  }
+
+  doubleQuoted(word) {
+    const { s } = this;
+    this.i += 1;
+    while (this.i < s.length) {
+      const c = s[this.i];
+      if (c === '"') {
+        this.i += 1;
+        return;
+      }
+      if (c === "\\") {
+        const next = s[this.i + 1] ?? "";
+        if (next === "\n") this.checkContinuation();
+        else word.text += "$\"\\\x60".includes(next) ? next : c + next;
+        this.i += 2;
+      } else if (c === BACKTICK) {
+        refuse(HINT_BACKTICK);
+      } else if (c === "$") {
+        const from = this.i;
+        this.dollar(true);
+        word.text += s.slice(from, this.i);
+      } else {
+        word.text += c;
+        this.i += 1;
+      }
+    }
+    refuse("unterminated quote: close it, or put the text in a file");
+  }
+
+  // Parses what starts with the "$" here. quoted: in double quotes or a here-document.
+  dollar(quoted) {
+    const { s } = this;
+    const next = s[this.i + 1];
+    if (next === "(") {
+      if (s[this.i + 2] !== "(") return this.substitution();
+      const arithmetic = this.match(ARITHMETIC);
+      if (!arithmetic) refuse(HINT_ARITHMETIC);
+      this.i += arithmetic[0].length;
+      return;
+    }
+    if (next === "{") return this.brace();
+    if (next === "[") refuse("'$[' isn't accepted: use $((...)), or single quotes if it is text");
+    if (next === "\\" && s[this.i + 2] === "\n") refuse(HINT_CONTINUATION);
+    if (!quoted && (next === "'" || next === '"')) refuse("a $'...' or $\"...\" string isn't accepted: use plain quotes, or printf for special characters");
+    const parameter = this.match(PARAMETER);
+    this.i += parameter ? parameter[0].length : 1;
+    // Versions of bash disagree on what the second "$" of "$$(" starts.
+    if (parameter?.[0] === "$$" && "({[".includes(s[this.i] || " ")) refuse("'$$' right before a bracket can't be judged: put a character between them");
+  }
+
+  substitution() {
+    this.i += 2;
+    const outer = this.heredoc;
+    this.heredoc = null;
+    this.enter();
+    this.substitutions += 1;
+    this.block([]);
+    this.closeParen();
+    this.substitutions -= 1;
+    this.depth -= 1;
+    this.heredoc = outer;
+  }
+
+  brace() {
+    const { s } = this;
+    const head = this.match(BRACE_HEAD);
+    if (!head) refuse(HINT_BRACE);
+    this.enter();
+    this.i += head[0].length;
+    if (s[this.i] !== "}") {
+      const operator = this.match(BRACE_OPERATOR);
+      if (!operator) refuse(HINT_BRACE);
+      this.i += operator[0].length;
+    }
+    while (s[this.i] !== "}") {
+      const c = s[this.i];
+      if (c === undefined || "'\"\x60<>(){\n".includes(c)) refuse(HINT_BRACE);
+      if (c === "\\") {
+        if (!"/.*?[]#%".includes(s[this.i + 1] || " ")) refuse(HINT_BRACE);
+        this.i += 2;
+      } else if (c === "$") this.dollar(false);
+      else this.i += 1;
+    }
+    this.i += 1;
+    this.depth -= 1;
+  }
+}
+
+// Old versions of bash find the end of $(...) by counting parentheses, here-documents included.
+function checkParentheses(body) {
+  let open = 0;
+  for (const c of body) {
+    if (c === "(") open += 1;
+    if (c === ")") open -= 1;
+    if (open < 0) refuse("an unmatched ')' in a here-document inside $(...) can't be judged: write the text to a file first");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -380,11 +616,12 @@ function skipHeredocs(s, start, ctx) {
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const SYNTAX_CHECKERS = new Set(["bash", "sh", "zsh", "dash"]);
 
-// Reserved words that a command can follow directly.
-const PREFIX_WORDS = new Set(["if", "then", "elif", "else", "fi", "do", "done", "while", "until", "!", "{", "}"]);
-
-// Reserved words that start a compound command ("(" and "((" end the words).
-const COMPOUND_WORDS = new Set(["if", "while", "until", "for", "select", "case", "{", "[["]);
+// Reserved words the parser handles at the start of a command. After an assignment, "time" or
+// another wrapper they are refused.
+const RESERVED_WORDS = new Set([
+  "if", "then", "elif", "else", "fi", "do", "done", "while", "until", "for", "case", "esac",
+  "select", "function", "coproc", "!", "{", "}", "[[",
+]);
 
 // Options that take a value in the next word when none is attached. "attached"
 // lists short options whose optional value is always attached; "flags" lists
@@ -412,38 +649,6 @@ const WRAPPERS = new Map([
 // The word's text if the shell can read it as a reserved word.
 const reserved = (word) => (word && !word.quoted && !word.odd ? word.text : undefined);
 
-// Returns the index of the first word from start on that no reserved word accounts
-// for (words.length for a "for" or "select" header, which runs nothing).
-function skipReserved(words, start) {
-  let i = start;
-  while (i < words.length) {
-    const keyword = reserved(words[i]);
-    if (PREFIX_WORDS.has(keyword)) i += 1;
-    else if (keyword === "for" || keyword === "select") {
-      if (reserved(words[i + 2]) !== "do") return words.length;
-      i += 3;
-    } else if (keyword === "function") i += 2;
-    else if (keyword === "coproc") {
-      i += 1;
-      const compound = reserved(words[i + 1]);
-      if (COMPOUND_WORDS.has(reserved(words[i])) || !COMPOUND_WORDS.has(compound)) continue;
-      // "coproc NAME compound". zsh has no NAME and would run it as a command.
-      commandName(words[i]);
-      if (compound === "case") refuse("a named coprocess running 'case' can't be judged");
-      i += 1;
-    } else break;
-  }
-  return i;
-}
-
-// "case" or "esac" if the command starts with it, after other reserved words.
-function caseKeyword(words) {
-  let i = skipReserved(words, 0);
-  while (reserved(words[i]) === "time") i = skipReserved(words, i + 1);
-  const text = reserved(words[i]);
-  return text === "case" || text === "esac" ? text : undefined;
-}
-
 // Refuses a denied command word, or one whose value isn't known before it runs.
 // Returns its lowercased basename (macOS volumes ignore case).
 function commandName(word) {
@@ -451,14 +656,13 @@ function commandName(word) {
   if (badFirst(base)) {
     refuse("'" + word.text + "' would EXECUTE an interpreter, test runner, heavy or a network fetch on this Mac");
   }
-  if (word.odd || /[$\\\x60]/.test(word.text)) refuse("the command word '" + word.text + "' has an expansion or a backslash");
-  if (word.glob && word.text !== "[" && word.text !== "[[") refuse("the command word '" + word.text + "' has a glob or a brace");
+  if (word.odd || /[$\\\x60]/.test(word.text)) refuse("the command word '" + word.text + "' has an expansion or a backslash: write the command's name or path out in full");
+  if (word.glob && word.text !== "[" && word.text !== "[[") refuse("the command word '" + word.text + "' has a glob or a brace: write the command's name or path out in full");
   return base;
 }
 
 // Judges a word that a command will run as shell text.
 function judgeScriptWord(word, depth) {
-  if (word.escapes) refuse("shell text with $'...' escapes can't be judged");
   scanText(word.text, depth);
 }
 
@@ -466,7 +670,7 @@ function judgeScriptWord(word, depth) {
 // only blanks and quotes are special here, and what else env gives a meaning
 // (backslash escapes, ${NAME}, a # comment, other white space) is refused.
 function splitEnvString(option, text) {
-  if (option.escapes || option.glob || /[\\$\x60]|[^\S \t]/.test(text)) {
+  if (option.glob || /[\\$\x60]|[^\S \t]/.test(text)) {
     refuse("an env -S string with an escape, an expansion or a line break can't be judged");
   }
   const token = /(?:"[^"]*"|'[^']*'|[^ \t"'])+/g;
@@ -480,10 +684,9 @@ function splitEnvString(option, text) {
 function judgeWords(words, depth) {
   let i = 0;
   for (;;) {
-    // Reserved words and assignments before the command word.
-    i = skipReserved(words, i);
-    while (words[i]?.assign) i = skipReserved(words, i + 1);
-    if (i >= words.length || ["case", "esac"].includes(reserved(words[i]))) return;
+    while (words[i]?.assign) i += 1;
+    if (i >= words.length) return;
+    if (RESERVED_WORDS.has(reserved(words[i]))) refuse("'" + words[i].text + "' after an assignment or a wrapper such as time isn't accepted: put it at the start of the command");
 
     const name = commandName(words[i]);
     i += 1;
@@ -493,7 +696,6 @@ function judgeWords(words, depth) {
       return;
     }
     if (name === "eval") {
-      if (words.slice(i).some((w) => w.escapes)) refuse("shell text with $'...' escapes can't be judged");
       return scanText(words.slice(i).map((w) => w.text).join(" ").replace(/^-- /, ""), depth);
     }
     if (name === "trap") {
@@ -605,7 +807,7 @@ function normalisePath(path) {
 const STREAM_PATH = /^\/(dev|proc)\/|(^|\/)(stdin|dev\/tty[^/]*|fd\/[0-9]+)$|^[0-9]+$/;
 
 function judgeScriptFile(word) {
-  if (/^(-$|<\()/.test(word.text) || STREAM_PATH.test(normalisePath(word.text.toLowerCase()))) refuse("a shell reading its script from a stream can't be judged");
+  if (word.text === "-" || STREAM_PATH.test(normalisePath(word.text.toLowerCase()))) refuse("a shell reading its script from a stream can't be judged");
   commandName(word);
 }
 
