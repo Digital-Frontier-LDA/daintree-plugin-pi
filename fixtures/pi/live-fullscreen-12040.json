@@ -1,0 +1,71 @@
+{
+ "fixture": "live-fullscreen-12040",
+ "agent": "pi",
+ "piVersion": "1.11.0",
+ "capturedAt": "2026-12-24T16:19Z",
+ "host": {
+  "os": "macOS 26.6.2 (build 25G83)",
+  "kernel": "Darwin 25.6.0",
+  "arch": "arm64"
+ },
+ "terminal": {
+  "cols": 120,
+  "rows": 40,
+  "recorder": "macOS /usr/bin/script -q (raw PTY master stream); PTY winsize set with 'stty cols 120 rows 40' inside the recorded shell before exec"
+ },
+ "displayMode": "fullscreen",
+ "model": "qwen3.8-27b-thinking (pinned on the command line; the provider slug is redacted in the stream and in this metadata)",
+ "command": "script -q live-fullscreen-12040.raw sh -c 'stty cols 120 rows 40; exec pi --model <provider>/qwen3.8-27b-thinking --tui-mode fullscreen --session-dir /tmp/pi-live-sess'",
+ "env": "real user HOME so Pi resolves its own configured provider (no credential is read, printed, or copied by the capture); per-run --session-dir keeps all session data out of the real agent directory",
+ "credentials": "Pi's own configured provider only (nothing else)",
+ "modelCalls": 1,
+ "sessionId": "01a2a8d9-76e9-76ac-be3c-6736c0e9510e",
+ "sessionFileCheck": "a session file for this id was created inside the throwaway session dir (verified on the capture host after the run; the file itself is not committed)",
+ "inputs": [
+  {
+   "t": 8,
+   "keys": "Run this command with your bash tool: sleep 20; echo done. Execute it, do not just describe it.<Enter>"
+  },
+  {
+   "t": 32,
+   "keys": "Esc (mid-turn: after the bash tool finished, during the turn's final response generation)"
+  },
+  {
+   "t": 45,
+   "keys": "/quit<Enter>"
+  }
+ ],
+ "marks": {
+  "note": "string offsets into the UTF-8 text of the redacted .raw file; the test re-verifies each mark against its phrase",
+  "composerEcho": 4076,
+  "composerEchoPhrase": "Run this command with your bash tool",
+  "workingStart": 4414,
+  "workingStartPhrase": "Working",
+  "toolStart": 12146,
+  "toolStartPhrase": "sleep 20; echo done",
+  "toolDone": 74692,
+  "toolDonePhrase": "Took 20.0s",
+  "cancel": 78454,
+  "cancelPhrase": "Operation aborted",
+  "completionFooter": 82881,
+  "completionFooterPhrase": "↑2.9k ↓61 $0.000",
+  "quitTitle": 83083,
+  "resumeHint": 83099,
+  "resumeHintPhrase": "To resume this session:"
+ },
+ "phases": {
+  "boot": "[0, composerEcho)",
+  "working": "[workingStart, toolStart) — spinner + 'Working' while the model decides the tool call",
+  "toolExecution": "[toolStart, cancel) — '$ sleep 20; echo done' / 'done' / 'Took 20.0s', then the spinner again for the final response",
+  "cancelled": "[cancel, quitTitle) — Esc aborts the in-flight turn: 'Operation aborted'",
+  "postQuit": "[quitTitle, EOF) — includes the token/cost footer and the resume hint for this session"
+ },
+ "resumeHintLine": "pi --session-dir /tmp/pi-live-sess --session 01a2a8d9-76e9-76ac-be3c-6736c0e9510e",
+ "resumeHintNote": "the hint carries a --session-dir token because the capture pinned an isolated session dir; with the default session dir (how Daintree launches pi) the token is absent and the hint is 'pi --session <id>'",
+ "redactions": [
+  "throwaway cwd dir -> /tmp/pi-live-home",
+  "throwaway session dir -> /tmp/pi-live-sess",
+  "provider slug -> provider (internal name; the pinned model id is kept)",
+  "installed skill names -> skill (the list may include internal tools)"
+ ]
+}

@@ -1,0 +1,154 @@
+# Pi terminal fixtures (real captures)
+
+Raw PTY captures of the **installed Pi 1.11.0** running under a
+**throwaway HOME with no credentials** (round 1, zero model calls) and
+under the **real HOME with Pi's own configured provider** (round 2, one
+short model call each) — collected for GitHub issue #3 ("Validate Pi
+state detection against real terminal fixtures").
+
+| fixture              | mode       | size | model calls | capture (UTC)    |
+|----------------------|------------|------|-------------|------------------|
+| `regular-12040`      | regular    | 120x40 | 0         | 2026-12-24T15:19Z |
+| `regular-6020`       | regular    | 60x20  | 0         | 2026-12-24T15:20Z |
+| `fullscreen-12040`   | fullscreen | 120x40 | 0         | 2026-12-24T15:21Z |
+| `fullscreen-6020`    | fullscreen | 60x20  | 0         | 2026-12-24T15:22Z |
+| `live-regular-12040` | regular    | 120x40 | 1         | 2026-12-24T16:14Z |
+| `live-fullscreen-12040` | fullscreen | 120x40 | 1      | 2026-12-24T16:19Z |
+
+Each `.raw` is the verbatim PTY master stream recorded by macOS
+`script(1) -q` (ANSI escape sequences included — that is the point: the
+replay test strips them exactly as Daintree does). Each `.json` records the
+agent/host/terminal facts, the exact command and environment, the input
+timeline, and byte/string offsets (`marks`) of the phase boundaries.
+
+## Host facts (all fixtures)
+
+- Pi: **1.11.0** (`pi --version`; banner `v1.11.0` in every capture)
+- OS: macOS 26.6.2 (build 25G83), Darwin 25.6.0, arm64
+- Recorder: `/usr/bin/script -q`, PTY winsize set with `stty` before `exec pi`
+- Display mode: `--tui-mode regular` / `--tui-mode fullscreen`
+- Model (live fixtures only): `qwen3.8-27b-thinking`, pinned on the command
+  line with `--model <provider>/qwen3.8-27b-thinking`. The provider slug is
+  an internal name and is **redacted to `provider`** in the streams and in
+  the metadata below; the model id itself is kept (it is part of the
+  fixture's provenance and the on-screen context/footer lines).
+
+## Round 1: no-credential captures (0 model calls)
+
+- Credentials: **none**. Throwaway HOME (`mktemp -d`), `env -i` scrubbed
+  environment, `auth.json` empty. `fd`/`rg` were pre-stubbed in the
+  throwaway HOME so Pi's first-run auto-provisioning did not download
+  anything (no downloads, no npm installs).
+- Scripted input timeline (identical for all four, ~48 s each, under the 60 s
+  cap):
+
+| t (s) | input            | screen observed                                    |
+|-------|------------------|----------------------------------------------------|
+| 0     | (launch)         | startup: alt-screen (fullscreen) / inline frame (regular), editor top border, `v1.11.0` banner line, `escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more`, `Press ctrl+o to show full startup help and loaded resources.`, `Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.` |
+| ~10   | —                | `Warning: No models available. Use /login to log into a provider via OAuth or API key. See: …` (startup provider-error state, no credentials) |
+| 12    | `hi`             | idle input: composer echo, context line `0.0%/0 (auto)` + `unknown` model, cwd line |
+| 17    | Ctrl-C           | composer cleared (Pi advertises `ctrl+c/ctrl+d clear/exit`) |
+| 22    | Esc              | no-op (no turn in flight) |
+| 27    | `hi<Enter>`      | **provider error (no credentials)**: `Error: No API key found for the selected model.` + `/login` hint. Fails before any API call. |
+| 33    | Esc              | cancel attempt on the error state (no turn in flight to cancel) |
+| 38    | `/quit<Enter>`   | exit. Pi 1.11.0 prints **no** `pi --session …` resume hint in this scenario (no session file was even created in the throwaway HOME). |
+
+`marks` (string offsets into the redacted `.raw` text): `composerEcho`,
+`errorStart`, `quitTitle` — see each `.json`.
+
+## Round 2: live captures (1 model call each)
+
+Method (`tools/capture-pi-live-fixtures.sh`, provenance only): same
+`script(1)` recorder, real HOME (Pi resolves **its own configured
+provider** — no credential is read, printed, or copied by the capture),
+`--session-dir <mktemp -d>` keeps every session file out of the real agent
+directory (the session files for both ids were verified to exist in the
+throwaway dir after each run; they are not committed).
+
+- **`live-regular-12040`** (turn A, plain prompt): at t=8 the prompt
+  `Reply with exactly this one line and nothing else: all good` is sent; the
+  capture shows the **working state** (braille spinner + `Working` status
+  line, repeated frames) and, after the one-line answer, the **completion
+  footer** `↑2.9k ↓24 $0.000 1.1%/262k (auto) … qwen3.8-27b-thinking •
+  medium`. At t=45 `/quit` exits and Pi prints, for this session **with
+  content**:
+
+  ```
+  To resume this session:
+  pi --session-dir /tmp/pi-live-sess --session 01a2a8d5-2b45-739b-812d-9bbf43aed917
+  ```
+
+  (session ids are random UUIDs — kept, they are part of the fixture).
+  The `--session-dir` token is in the hint because the capture pinned an
+  isolated session dir; with the **default session dir** (how Daintree
+  launches pi — plugin.json command `pi --tui-mode regular`) the hint is the
+  same line without that token, i.e. `pi --session <id>`. That plain form is
+  derived from the captured hint, not directly captured (see NOT RUN).
+- **`live-fullscreen-12040`** (turn B, one tool call + mid-turn cancel): at
+  t=8 the prompt asks the model to run `sleep 20; echo done` with its bash
+  tool (a harmless command that leaves time for the Esc). The capture shows
+  the **tool-execution screen** (`$ sleep 20; echo done` / `done` /
+  `Took 20.0s`), then the spinner running again for the turn's final
+  response; at t=32 **Esc aborts the in-flight turn** → `Operation
+  aborted`; the token/cost footer renders after the aborted turn too
+  (`↑2.9k ↓61 $0.000 …`); at t=45 `/quit` prints the same resume-hint shape
+  for this session.
+
+`marks` (string offsets, self-verified by the test against each mark's
+phrase): `composerEcho`, `workingStart`, `completionFooter`,
+`quitTitle`, `resumeHint` (A); plus `toolStart`, `toolDone`, `cancel` (B) —
+see each `.json`.
+
+## Redactions
+
+Round 1: throwaway HOME path → `/tmp/pi-fx-home`; `/Users/<username>` →
+`/Users/pi-user` (appeared only in Pi's own `/login` help paths inside
+warning/error text).
+
+Round 2 (verified after redaction: no username, hostname, email, `/Users/`
+path, or temp suffix in any `.raw`):
+
+- throwaway cwd dir → `/tmp/pi-live-home`
+- throwaway session dir → `/tmp/pi-live-sess`
+- provider slug → `provider` (internal name)
+- installed skill names in the `[Skills]` startup block → `skill` (the list
+  may include internal tools; the names are irrelevant to state detection)
+
+## NOT RUN (deliberately; reported as node:test skips, never passed)
+
+- **Daintree runtime replay** (real `AgentPatternDetector`/`ActivityMonitor`
+  + `@xterm/headless` grid, the df-agent-tooling `replay.mts` harness): needs
+  a Daintree checkout with node_modules; the visible-rows path here uses the
+  documented minimal PTY grid emulator.
+- **The default-session-dir hint form**: both live captures pinned an
+  isolated session dir (capture rule: sessions stay out of the real agent
+  directory), so the captured hint carries a `--session-dir` token. The
+  production form `pi --session <id>` is derived from the captured hint by
+  removing that token; capturing it directly would require a session inside
+  the real agent directory, which the capture rules forbid.
+- **Stale working border in regular mode**: in `live-regular-12040` the
+  spinner's frame line is NOT rewritten when the turn completes (the answer
+  and the new frame are drawn below it), so the physical screen keeps
+  showing `── ⠧ Working ──` as history above the current frame until `/quit`.
+  Daintree's raw last-10-raw-lines window still reads working at the quit
+  boundary (verified per fixture), and its wider visible-lines window (15
+  rows) would include the stale line in this 40-row pane; the 10-line
+  rendered-window port reads none. Recorded as a real-world case for
+  Daintree's busy-TTL / visible-rows handling; the fullscreen raw-path
+  degradation (stale spinner in the newline-free stream until the post-quit
+  LFs arrive) is asserted in the test as well.
+
+## Replay
+
+`test/pi-state-replay.test.mjs` (`node --test`) feeds these raw fixtures
+through Daintree's matching rules (ported verbatim from a Daintree checkout
+at commit `1ad8463f3d`; daintreehq/daintree develop
+`b4c6f5a12975afa5efa7f7bc380ee2428fafa476` was re-checked against the port
+for lastLinesOffset and detectPrompt): `stripAnsi`, the last-`scanLineCount`-
+lines window with OSC-safe widening, case-insensitive pattern compilation, and
+the prompt/boot/completion line scans — plus a minimal PTY grid emulator for
+visible-rows path, split-chunk replay, negative controls, and the session-id
+matcher's decision (declared pattern ↔ hint present in the fixtures, with
+the declared pattern proven to extract the live session id from BOTH the
+captured hint verbatim and the derived plain form, compiled with `"gd"`
+the way Daintree does).

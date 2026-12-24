@@ -1,0 +1,18 @@
+name: daintree-plugin-pi
+version: 1
+capabilities:
+  - area: validation
+    name: test-before-push
+    trigger: [recurrence, criticality]
+    entry: validation/test-before-push/OPERATION.md
+  - area: maintenance
+    name: merge-main
+    trigger: [recurrence]
+    entry: maintenance/merge-main/OPERATION.md
+  - area: validation
+    name: independent-read
+    trigger: [criticality]
+    entry: validation/independent-read/OPERATION.md
+policy:
+  validation: prefer-factory
+  maintenance: prefer-factory
