@@ -1,0 +1,46 @@
+{
+  "fixture": "fullscreen-12040",
+  "agent": "pi",
+  "piVersion": "1.11.0",
+  "capturedAt": "2026-12-24T15:21Z",
+  "host": {
+    "os": "macOS 26.6.2 (build 25G83)",
+    "kernel": "Darwin 25.6.0",
+    "arch": "arm64"
+  },
+  "terminal": {
+    "cols": 120,
+    "rows": 40,
+    "recorder": "macOS /usr/bin/script -q (raw PTY master stream); PTY winsize set with 'stty cols 120 rows 40' inside the recorded shell before exec"
+  },
+  "displayMode": "fullscreen",
+  "command": "script -q fullscreen-12040.raw sh -c 'stty cols 120 rows 40; exec pi --tui-mode fullscreen'",
+  "env": "env -i HOME=/tmp/pi-fx-home PATH=/Users/pi-user/.local/bin:/usr/bin:/bin:/usr/local/bin TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC",
+  "cwd": "/tmp/pi-fx-home/cwd",
+  "credentials": "none: throwaway HOME (auth.json empty), env scrubbed (no provider keys, no git/gh credentials); fd/rg pre-stubbed in the throwaway HOME to stop Pi's first-run auto-download (no downloads occurred)",
+  "modelCalls": 0,
+  "inputs": [
+    { "t": 12, "keys": "hi" },
+    { "t": 17, "keys": "Ctrl-C (advertised as clear)" },
+    { "t": 22, "keys": "Esc (advertised as interrupt; no turn in flight)" },
+    { "t": 27, "keys": "hi<Enter> (submit; fails before any API call)" },
+    { "t": 33, "keys": "Esc (cancel attempt on the error state)" },
+    { "t": 38, "keys": "/quit<Enter>" }
+  ],
+  "marks": {
+    "note": "string offsets into the UTF-8 text of the redacted .raw file",
+    "composerEcho": 3603,
+    "errorStart": 4029,
+    "quitTitle": 8724
+  },
+  "phases": {
+    "boot": "[0, composerEcho)",
+    "idleInput": "[composerEcho, errorStart)",
+    "providerError": "[errorStart, quitTitle)",
+    "postQuit": "[quitTitle, EOF)"
+  },
+  "redactions": [
+    "throwaway HOME dir -> /tmp/pi-fx-home",
+    "/Users/<username> -> /Users/pi-user"
+  ]
+}

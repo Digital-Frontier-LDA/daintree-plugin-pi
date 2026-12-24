@@ -11,7 +11,9 @@
     "install:plugin": "daintree-plugin install ./digitalfrontier.pi-0.1.0.dntr",
     "dev": "daintree-plugin dev",
     "test:guard": "node --test test/worker-guard.test.mjs",
-    "validate:known": "bash tools/validate-known.sh"
+    "validate:known": "bash tools/validate-known.sh",
+    "test:pi-state": "node --test test/pi-state-replay.test.mjs",
+    "test": "node --test test/worker-guard.test.mjs test/pi-state-replay.test.mjs"
   },
   "devDependencies": {
     "daintree-plugin": "^0.1.0"

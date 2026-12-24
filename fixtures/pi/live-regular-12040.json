@@ -1,0 +1,59 @@
+{
+ "fixture": "live-regular-12040",
+ "agent": "pi",
+ "piVersion": "1.11.0",
+ "capturedAt": "2026-12-24T16:14Z",
+ "host": {
+  "os": "macOS 26.6.2 (build 25G83)",
+  "kernel": "Darwin 25.6.0",
+  "arch": "arm64"
+ },
+ "terminal": {
+  "cols": 120,
+  "rows": 40,
+  "recorder": "macOS /usr/bin/script -q (raw PTY master stream); PTY winsize set with 'stty cols 120 rows 40' inside the recorded shell before exec"
+ },
+ "displayMode": "regular",
+ "model": "qwen3.8-27b-thinking (pinned on the command line; the provider slug is redacted in the stream and in this metadata)",
+ "command": "script -q live-regular-12040.raw sh -c 'stty cols 120 rows 40; exec pi --model <provider>/qwen3.8-27b-thinking --tui-mode regular --session-dir /tmp/pi-live-sess'",
+ "env": "real user HOME so Pi resolves its own configured provider (no credential is read, printed, or copied by the capture); per-run --session-dir keeps all session data out of the real agent directory",
+ "credentials": "Pi's own configured provider only (nothing else)",
+ "modelCalls": 1,
+ "sessionId": "01a2a8d5-2b45-739b-812d-9bbf43aed917",
+ "sessionFileCheck": "a session file for this id was created inside the throwaway session dir (verified on the capture host after the run; the file itself is not committed)",
+ "inputs": [
+  {
+   "t": 8,
+   "keys": "Reply with exactly this one line and nothing else: all good<Enter>"
+  },
+  {
+   "t": 45,
+   "keys": "/quit<Enter>"
+  }
+ ],
+ "marks": {
+  "note": "string offsets into the UTF-8 text of the redacted .raw file; the test re-verifies each mark against its phrase",
+  "composerEcho": 3417,
+  "composerEchoPhrase": "Reply with exactly this one line",
+  "workingStart": 3764,
+  "workingStartPhrase": "Working",
+  "completionFooter": 76871,
+  "completionFooterPhrase": "↑2.9k ↓24 $0.000",
+  "quitTitle": 77095,
+  "resumeHint": 77111,
+  "resumeHintPhrase": "To resume this session:"
+ },
+ "phases": {
+  "boot": "[0, composerEcho)",
+  "turn": "[composerEcho, quitTitle) — one plain-prompt model turn: braille spinner + 'Working' status, then the token/cost completion footer",
+  "postQuit": "[quitTitle, EOF) — includes the 'pi --session …' resume hint for this session WITH content"
+ },
+ "resumeHintLine": "pi --session-dir /tmp/pi-live-sess --session 01a2a8d5-2b45-739b-812d-9bbf43aed917",
+ "resumeHintNote": "the hint carries a --session-dir token because the capture pinned an isolated session dir; with the default session dir (how Daintree launches pi) the token is absent and the hint is 'pi --session <id>'",
+ "redactions": [
+  "throwaway cwd dir -> /tmp/pi-live-home",
+  "throwaway session dir -> /tmp/pi-live-sess",
+  "provider slug -> provider (internal name; the pinned model id is kept)",
+  "installed skill names -> skill (the list may include internal tools)"
+ ]
+}

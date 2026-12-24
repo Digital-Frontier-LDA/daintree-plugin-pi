@@ -41,8 +41,8 @@
           "kind": "session-id",
           "args": ["--session", "{sessionId}"],
           "assignSessionIdArgs": ["--session-id", "{sessionId}"],
-          "sessionIdPattern": "pi --session (\\S+)",
           "quitCommand": "/quit",
+          "sessionIdPattern": "pi(?: --session-dir (?:'[^']*'|\\S+))? --session (\\S+)",
           "resumeLatestArgs": ["--continue"]
         },
         "initialPromptForm": {
