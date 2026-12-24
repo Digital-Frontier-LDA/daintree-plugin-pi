@@ -6,12 +6,11 @@
 // clear both:
 //
 //  1. hookRefusedWord: the exact port of the fleet hook
-//     ~/.daintree/ga-shared/policy/no-interpreter-hook.sh (1da32ec5). It is the
+//     no-interpreter-hook.sh (1da32ec5; not in this repository). It is the
 //     floor: the guard is never looser than the hook.
 //  2. Parser + judgeWords: parses a small subset of bash completely, refuses
 //     anything outside it with a rewrite hint, and judges the real command word
-//     of every command, which pass 1 often misses (GA rulings D-20261222-221
-//     and D-20261223-004).
+//     of every command, which pass 1 often misses.
 //
 // Fail-closed: input that is not a string or cannot be parsed is refused, and
 // any thrown error becomes a refusal. This catches mistakes; it is not a
@@ -74,8 +73,8 @@ function hookRefusedWord(command) {
 
 // ---------------------------------------------------------------------------
 // Pass 2, parser: accepts a small subset of bash that it parses completely, and
-// refuses everything else with a hint on how to rewrite the command
-// (GA ruling D-20261223-004). When a form is missing here, the answer is a
+// refuses everything else with a hint on how to rewrite the command.
+// When a form is missing here, the answer is a
 // refusal, never a guess: don't add a form unless it is parsed in full.
 //
 //   script    lists of pipelines joined by ; newline && || |, with # comments
@@ -842,7 +841,7 @@ export function judgeBash(command) {
     return {
       allow: false,
       reason: "REFUSED by the Pi worker guard: " + why +
-        ". Workers do static checks only; the PA runs suites on heavy.",
+        ". Workers do static checks only; suites run on a build machine.",
     };
   }
 }

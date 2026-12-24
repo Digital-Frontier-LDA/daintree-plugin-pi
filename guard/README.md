@@ -1,12 +1,12 @@
 # Pi worker guard
 
 A Pi extension that makes a Pi worker refuse, fail-closed, every command the fleet's
-Claude Code worker hook refuses, plus the forms that hook misses (GA ruling D-20261222-221).
-The floor is an exact port of `~/.daintree/ga-shared/policy/no-interpreter-hook.sh`
-(sha256 `1da32ec5…`), which also covers the 10 deny rules of `qwen-worker-settings.json`
-(`90c70ea4…`: python, python3, pytest, uv run, uv, pip, pip3, heavy, heavy-pool, shellcheck).
+Claude Code worker hook refuses, plus the forms that hook misses.
+The floor is an exact port of that hook, `no-interpreter-hook.sh` (sha256 `1da32ec5…`), which also
+covers the 10 deny rules of the Qwen worker settings (`90c70ea4…`: python, python3, pytest, uv run, uv, pip, pip3,
+heavy, heavy-pool, shellcheck). The hook is not in this repository; `parity.sh` checks the port against a copy of it.
 A second pass accepts only a small subset of bash, parsed completely except for two
-[known gaps](#known-gaps-in-the-parser), and refuses the rest with a hint on how to rewrite the command (GA ruling D-20261223-004).
+[known gaps](#known-gaps-in-the-parser), and refuses the rest with a hint on how to rewrite the command.
 
 **This guard catches mistakes. It is not a security boundary.** The boundary is the sandbox the
 worker runs in and the credentials it doesn't have. See [Still can't catch](#still-cant-catch).
@@ -17,12 +17,12 @@ worker runs in and the credentials it doesn't have. See [Still can't catch](#sti
 | `pi-worker-guard.ts` | The Pi extension: on `tool_call`, blocks whatever `policy.mjs` refuses. |
 | `cases.tsv` | The cases: the hook selftest's 28 (`hook`), cases where both agree (`both`), and commands only the guard refuses (`guard`). |
 | `parity.sh` | Runs the real fleet hook on `cases.tsv` (bash + jq): it must agree on `hook` and `both` rows and allow every `guard` row. |
-| `../test/worker-guard.test.mjs` | Runs `policy.mjs` on every case, and the extension's handler on a stub `pi` (`npm run test:guard`, on heavy; needs Node 22.18+ or 23.6+ to import the `.ts` file). |
+| `../test/worker-guard.test.mjs` | Runs `policy.mjs` on every case, and the extension's handler on a stub `pi` (`npm run test:guard`, on a build machine; needs Node 22.18+ or 23.6+ to import the `.ts` file). |
 
 ## Launch
 
 ```
-pi -ne -e <checkout>/guard/pi-worker-guard.ts --no-mcp --provider flynn --model qwen3.8-27b-thinking --thinking high
+pi -ne -e <checkout>/guard/pi-worker-guard.ts --no-mcp --provider <provider> --model <model> --thinking high
 ```
 
 - `-ne` stops Pi loading any other extension; `-e` loads only this guard.
@@ -34,7 +34,7 @@ pi -ne -e <checkout>/guard/pi-worker-guard.ts --no-mcp --provider flynn --model 
 
 - **bash:** a denied command word anywhere in the command, compared by lowercased basename.
   - Refused: `python*`, `pytest`, `py.test`, `pip*`, `uv`, `uvx`, `heavy`, `heavy-pool`, `shellcheck`, `unittest`, `node`, `ruby`, `perl`, `deno`, `bun`, `*-tests.sh`, `*_test.sh`, `*.py`.
-  - **Beyond the hook:** `curl` and `wget`, always. No host allowlist exists yet; adding one needs a GA decision.
+  - **Beyond the hook:** `curl` and `wget`, always. No host allowlist exists yet; adding one is a deliberate change of policy.
   - The command word is found in every command of the text: after separators, inside `$(…)`, loops, `if`, functions and here-document bodies, after assignments (`FOO="a b"`) and redirections (`2>/dev/null`), and after the wrappers `bash sh zsh dash ksh env exec xargs nohup time command builtin source . sudo nice timeout`, by name or by path, with their options' values.
   - The text given to `sh -c`, `env -S` (split by env's rules, with the words after it), `eval` and `trap`, and the target of `find -exec` / `-execdir` / `-ok` / `-okdir`, are judged as commands too.
   - Also refused, because what would run can't be known: a command word with an expansion, a backslash or a glob (`$n -v`, `\python3`, `{}`), a shell with no script argument (`… | sh`, `bash < f`, `bash <<EOF`) or with a stream as its script (`/dev/./fd/0`, anything under `/dev` or `/proc`), an `env -S` string with a backslash, a `$` or a line break, and an ambiguous `sudo` option (`--log`).
@@ -96,7 +96,7 @@ The guard judges the text of a command, not what the machine ends up running. Th
 
 ### Known gaps in the parser
 
-Accepted for this version by GA ruling D-20261223-004 (option B) and tracked in bead `daintree-plugin-pi-lvn`. They were
+Accepted for this version and tracked for a later one. They were
 found by reading the code, not by running the examples. Gaps 1 and 2 let a denied command through; 3 doesn't.
 
 1. **A continuation in an unquoted here-document body.** Bash removes every backslash + line break from the body first;

@@ -58,7 +58,7 @@ refuse	guard	/usr/bin/curl x
 refuse	guard	echo hi | wget -qO- http://x
 refuse	guard	env A=1 wget http://x
 allow	guard	grep -n curl README.md
-# Findings 1-5 of READ-pr9-claude.md (GA ruling D-20261222-221): forms the fleet hook allows and the guard must refuse.
+# Findings 1-5 of the first review: forms the fleet hook allows and the guard must refuse.
 # 1. wrappers named by path
 refuse	guard	/usr/bin/env python3 x.py
 refuse	guard	/bin/bash x-tests.sh
@@ -264,7 +264,7 @@ refuse	guard	cat <<EOF$\nEOF$\nls
 refuse	guard	cat <\\n<EOF\n'\nEOF\nno"de" -v\n'
 refuse	guard	echo a >\\n>out
 allow	guard	cat <<\EOF\nEOF\nls
-# 13. Reviewer READ delta 4: here-document delimiters are an allowlist checked on the raw source (a bare word of
+# 13. A later review: here-document delimiters are an allowlist checked on the raw source (a bare word of
 # A-Za-z0-9_.-, that wholly inside one pair of quotes, or a backslash before it); a backslash-newline after "$",
 # "<" or ">" is refused anywhere in the text; a single quote in an unquoted ${...} is refused.
 refuse	guard	cat <<"${x"E"}"\n${xE}\nno"de" -v\n${x"E"}
@@ -325,9 +325,9 @@ refuse	guard	echo ${x:-$(printf '%s' a)}
 allow	guard	echo "${x:-default}"
 allow	guard	echo ${HOME}
 allow	guard	echo "${HOME}" 'a'
-# 15. GA ruling D-20261223-004: pass 2 accepts only a subset of bash that it parses completely and refuses the rest.
-# The first eight rows are findings 1-4 of READ-pr9-delta5-claude.md. Rows flipped from allow to refuse by this
-# ruling: echo `git status`, case ... esac, A=($x $y), and the four coproc rows.
+# 15. Pass 2 accepts only a subset of bash that it parses completely and refuses the rest.
+# The first eight rows are findings 1-4 of a later review. Rows flipped from allow to refuse by this
+# rule: echo `git status`, case ... esac, A=($x $y), and the four coproc rows.
 refuse	guard	(\\n(1<<EOF ))\nno"de" -v\nEOF
 refuse	guard	: $(\\n(1<<EOF ))\nno"de" -v\nEOF
 refuse	guard	echo $(case x in a) ls ;\\n; x) no"de" -v ;; esac)
