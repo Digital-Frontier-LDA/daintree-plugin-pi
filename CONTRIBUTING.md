@@ -19,7 +19,7 @@ Security problems go through [SECURITY.md](SECURITY.md), not a public issue. Pro
 
 State detection (working, boot, prompt, completion, session id) is checked against real Pi terminal captures. A pattern change needs:
 
-1. A capture that shows the new or changed screen, recorded with `tools/capture-pi-fixtures.sh` or `tools/capture-pi-live-fixtures.sh`, with personal paths and names redacted (see `fixtures/pi/README.md`).
+1. A capture that shows the new or changed screen, with personal paths and names redacted (see `fixtures/pi/README.md`). `tools/capture-pi-fixtures.sh` and `tools/capture-pi-live-fixtures.sh` record one on macOS; they use macOS `script(1)`, whose arguments differ from util-linux `script`. On Linux, any recorder that keeps the raw terminal stream works (for example `script -q -c '<command>' <file>`); say in the fixture's `.json` which one you used.
 2. A test in `test/pi-state-replay.test.mjs` that fails with the old pattern and passes with the new one.
 
 ## Before you open a pull request
