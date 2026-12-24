@@ -24,6 +24,8 @@ C=${1:?cols}
 R=${2:?rows}
 M=${3:?regular|fullscreen}
 O=${4:?outdir}
+mkdir -p "$O"
+O=$(cd "$O" && pwd)  # absolute: the capture cds into a temp dir before copying
 
 T=$(mktemp -d /tmp/pi-fx.XXXXXX)
 mkdir -p "$T/cwd" "$T/.pi/agent/bin"

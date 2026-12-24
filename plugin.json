@@ -42,7 +42,7 @@
           "args": ["--session", "{sessionId}"],
           "assignSessionIdArgs": ["--session-id", "{sessionId}"],
           "quitCommand": "/quit",
-          "sessionIdPattern": "pi(?: --session-dir \\S+)? --session (\\S+)",
+          "sessionIdPattern": "pi(?: --session-dir (?:'[^']*'|\\S+))? --session (\\S+)",
           "resumeLatestArgs": ["--continue"]
         },
         "initialPromptForm": {

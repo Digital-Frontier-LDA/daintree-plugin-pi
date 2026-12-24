@@ -32,6 +32,8 @@ C=${1:?cols}
 R=${2:?rows}
 M=${3:?regular|fullscreen}
 O=${4:?outdir}
+mkdir -p "$O"
+O=$(cd "$O" && pwd)  # absolute: the capture cds into a temp dir before copying
 L=${5:?label}
 P=${6:?prompt}
 E=${7:-0}

@@ -993,6 +993,11 @@ test("the declared resume.sessionIdPattern extracts the session id from BOTH hin
     const lookalike = captured.replace("--session ", "--sessionid ");
     assert.notEqual(lookalike, captured, "the lookalike differs from the real hint");
     assert.equal(matcher(lookalike), null, `lookalike ${JSON.stringify(lookalike)} must not match`);
+    // Pi single-quotes a session dir that holds a space; the id must still
+    // be found (synthetic: no capture used such a dir).
+    const quoted = captured.replace(/--session-dir \S+/, "--session-dir '/tmp/pi sessions'");
+    assert.notEqual(quoted, captured, "the quoted-dir form differs from the captured hint");
+    assert.equal(matcher(quoted), meta.sessionId, `${name}: a quoted session dir with a space yields the recorded session id`);
   }
 });
 
@@ -1011,7 +1016,7 @@ test("plugin.json detection values are pinned (a change must be deliberate)", ()
   assert.equal(det.promptConfidence, 0.7, "promptConfidence");
   assert.equal(det.completionConfidence, 0.85, "completionConfidence");
   assert.deepEqual(det.promptPatterns, ["^\\s*\\d+(?:\\.\\d+)?%/\\S+"], "promptPatterns, anchored at line start");
-  assert.equal(agent.resume?.sessionIdPattern, "pi(?: --session-dir \\S+)? --session (\\S+)", "sessionIdPattern");
+  assert.equal(agent.resume?.sessionIdPattern, "pi(?: --session-dir (?:'[^']*'|\\S+))? --session (\\S+)", "sessionIdPattern");
   // Anchoring matters: prose that merely contains a context figure is not a prompt.
   assert.equal(detectPrompt(["usage was 12%/262k today"], det, null).isPrompt, false, "unanchored context figure is not a prompt");
 });

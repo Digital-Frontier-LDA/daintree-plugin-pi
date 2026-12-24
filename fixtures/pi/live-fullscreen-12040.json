@@ -41,7 +41,7 @@
   "composerEchoPhrase": "Run this command with your bash tool",
   "workingStart": 4414,
   "workingStartPhrase": "Working",
-  "toolStart": 12146,
+  "toolStart": 14097,
   "toolStartPhrase": "sleep 20; echo done",
   "toolDone": 74692,
   "toolDonePhrase": "Took 20.0s",
