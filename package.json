@@ -10,7 +10,8 @@
     "package:fallback": "rm -f digitalfrontier.pi-0.1.0.dntr && zip -X -9 digitalfrontier.pi-0.1.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE",
     "install:plugin": "daintree-plugin install ./digitalfrontier.pi-0.1.0.dntr",
     "dev": "daintree-plugin dev",
-    "test:guard": "node --test test/worker-guard.test.mjs"
+    "test:guard": "node --test test/worker-guard.test.mjs",
+    "validate:known": "bash tools/validate-known.sh"
   },
   "devDependencies": {
     "daintree-plugin": "^0.1.0"
