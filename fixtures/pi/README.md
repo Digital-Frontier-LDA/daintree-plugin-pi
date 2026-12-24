@@ -141,7 +141,7 @@ path, or temp suffix in any `.raw`):
 ## Replay
 
 `test/pi-state-replay.test.mjs` (`node --test`) feeds these raw fixtures
-through Daintree's matching rules (ported verbatim from a Daintree checkout
+through Daintree's matching rules (ported from a Daintree checkout, with the differences listed in the test's header,
 at commit `1ad8463f3d`; daintreehq/daintree develop
 `b4c6f5a12975afa5efa7f7bc380ee2428fafa476` was re-checked against the port
 for lastLinesOffset and detectPrompt): `stripAnsi`, the last-`scanLineCount`-

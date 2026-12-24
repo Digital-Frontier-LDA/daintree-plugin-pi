@@ -1,8 +1,8 @@
 // Replays the real Pi terminal fixtures (fixtures/pi/, issue #3) through the
 // same matching rules Daintree applies to a plugin agent's `detection` block.
 //
-// Matching rules are ported VERBATIM from a Daintree checkout at commit
-// 1ad8463f3d; daintreehq/daintree develop
+// Matching rules are ported from a Daintree checkout at commit
+// 1ad8463f3d, line for line except where noted below; daintreehq/daintree develop
 // (b4c6f5a12975afa5efa7f7bc380ee2428fafa476) was re-checked against this
 // port for lastLinesOffset and detectPrompt and matches:
 //   - electron/services/pty/AgentPatternDetector.ts
@@ -17,6 +17,15 @@
 //       promptScanLineCount visible lines, per-line matching).
 //   - electron/services/pty/BootDetector.ts isBootComplete (any
 //       bootCompletePattern .test() on the stripped visible text).
+//   - electron/services/pty/sessionIdCapture.ts (session id matcher).
+//
+// Known differences from Daintree (so "ported" is not "identical"):
+//   - detectPrompt has no allowHistoryScan switch: the history scan is
+//       always on (Daintree enables it once the prompt is stable).
+//   - the session id matcher has no "last" or "stream" options: it returns
+//       the first plausible match of one whole string.
+//   - the visible-rows path uses the grid emulator below, which does NOT
+//       scroll (see its header).
 //
 // The visible-rows path needs Daintree's @xterm/headless grid; here it is
 // approximated with a minimal PTY grid emulator (documented below). That
@@ -39,7 +48,8 @@ const FIX = path.join(HERE, "..", "fixtures", "pi");
 const DTAINTREE_PIN = "a Daintree checkout at commit 1ad8463f3d";
 
 // ---------------------------------------------------------------------------
-// Verbatim ports of Daintree's matching rules (pinned to DTAINTREE_PIN).
+// Ports of Daintree's matching rules (pinned to DTAINTREE_PIN; differences
+// listed in the file header).
 // ---------------------------------------------------------------------------
 
 // AgentPatternDetector.ts: stripAnsi
@@ -273,6 +283,11 @@ function daintreeSessionIdMatcher(patternSource) {
 // fully redraws on entry and on exit, so the last writer to each cell wins.
 // NOT a general terminal emulator — if Pi ever emits sequences this does not
 // model, the fixture sanity assertions below fail loudly.
+// It does NOT scroll: a line feed or wrap on the last row stays on the last
+// row and overwrites it, where a real terminal would scroll the grid up. A
+// fixture that writes past the bottom row (regular-6020 does, after its
+// composer echo) therefore renders unreliable screens from that point; the
+// tests only make "not working" claims on those screens.
 // ---------------------------------------------------------------------------
 function makeTerminal(rows, cols) {
   const blank = () => Array.from({ length: rows }, () => Array(cols).fill(" "));
@@ -575,7 +590,7 @@ for (const name of FIXTURES) {
     assert.ok(contextRow >= 0, `the rendered idle screen holds the 'N%/…' context row (of ${rows.length} rows)`);
     const windowed = detectPrompt(rows.slice(0, contextRow + 1), det, null);
     assert.equal(windowed.isPrompt, true, "the last promptScanLineCount emulated rows through the context row read as a prompt");
-    assert.equal(windowed.confidence, (det.promptConfidence ?? 0.85) * 0.8, "the line-scan match carries the documented 0.8 confidence factor");
+    assert.equal(windowed.confidence, 0.7 * 0.8, "the line-scan match carries promptConfidence 0.7 times the documented 0.8 factor");
     const full = detectPrompt(rows, det, idle.cursorLine);
     const insideWindow = contextRow >= rows.length - (det.promptScanLineCount ?? 6);
     if (insideWindow) {
@@ -758,7 +773,7 @@ for (const name of LIVE_FIXTURES) {
     }
     const windowed = detectPrompt(scanLines, det, null);
     assert.equal(windowed.isPrompt, true, "the last promptScanLineCount rows through the context line read as a prompt");
-    assert.equal(windowed.confidence, (det.promptConfidence ?? 0.85) * 0.8, "the line-scan match carries the documented 0.8 confidence factor");
+    assert.equal(windowed.confidence, 0.7 * 0.8, "the line-scan match carries promptConfidence 0.7 times the documented 0.8 factor");
     if (fullCall) {
       const insideWindow = contextRow >= rows.length - (det.promptScanLineCount ?? 6);
       if (insideWindow) {
@@ -772,7 +787,7 @@ for (const name of LIVE_FIXTURES) {
   test(`fixture ${name}: primaryPatterns positively match the live working screen`, () => {
     // The positive proof that round 1 could not give: a real model turn drew
     // the braille spinner + 'Working' status. Daintree's RAW path
-    // (last-N-raw-lines window, verbatim) reads it in BOTH display modes.
+    // (last-N-raw-lines window, ported) reads it in BOTH display modes.
     const at = meta.marks.workingStart + 12; // just after the spinner line is drawn
     assert.equal(detectWorking(raw.slice(0, at), det).matchTier, "primary", "raw path reads working on the live capture");
     // And the spinner line is on the rendered screen (any grid line).
@@ -787,7 +802,7 @@ for (const name of LIVE_FIXTURES) {
     assert.ok(workingRow >= 0, `the live braille+Working line is on the rendered screen (row ${workingRow} of ${screen.lines.length})`);
     if (!isRegular) {
       // Fullscreen: the frame is bottom-anchored, so Daintree's
-      // last-N-visible-lines window (detectFromLines, verbatim) holds the
+      // last-N-visible-lines window (detectFromLines, ported) holds the
       // spinner — the rendered path reads working too.
       assert.equal(detectWorkingFromLines(screen.lines, det).matchTier, "primary", "rendered path reads working (bottom-anchored frame)");
     } else {
@@ -803,7 +818,7 @@ for (const name of LIVE_FIXTURES) {
   test(`fixture ${name}: the working state follows the real turn (on, then off)`, () => {
     if (isRegular) {
       // Once the turn completes the frame is redrawn as a plain border:
-      // Daintree's last-N-visible-lines window (verbatim) no longer reads
+      // Daintree's last-N-visible-lines window (ported) no longer reads
       // working. (The stale spinner line remains ABOVE the frame in the
       // grid — regular mode keeps on-screen history; it is outside the
       // window in this fixture and is runtime territory either way.)
@@ -955,8 +970,9 @@ test("the declared resume.sessionIdPattern extracts the session id from BOTH hin
   //     (both live captures pinned an isolated session dir), and
   //   - the plain production form: 'pi --session <id>' (default session
   //     dir — how Daintree launches pi, plugin.json command).
-  // The old pattern 'pi --session (\\S+)' captured '-dir' from the
-  // captured form; this test is red for any such pattern.
+  // The old pattern 'pi --session (\\S+)' did not match the captured form
+  // at all ('pi --session-dir …' has no space after '--session'); this test
+  // is red for any pattern that misses either form.
   const pattern = agent.resume?.sessionIdPattern;
   assert.ok(pattern, "sessionIdPattern is declared");
   const matcher = daintreeSessionIdMatcher(pattern);
@@ -986,6 +1002,51 @@ test("plugin.json detection block is the conservative contract", () => {
   assert.ok(Array.isArray(det.bootCompletePatterns) && det.bootCompletePatterns.length > 0, "bootCompletePatterns present (fixture-proven)");
   assert.ok(Array.isArray(det.promptPatterns) && det.promptPatterns.length > 0, "promptPatterns present (fixture-proven)");
   assert.ok(Array.isArray(det.completionPatterns) && det.completionPatterns.length > 0, "completionPatterns present (fixture-proven: live token/cost footer)");
+});
+
+test("plugin.json detection values are pinned (a change must be deliberate)", () => {
+  // Each boot pattern by name: deleting or rewording one fails here even
+  // though the aggregate checks would still pass on the other.
+  assert.deepEqual(det.bootCompletePatterns, ["Press ctrl\\+o to show full startup help", "Pi can explain its own features"]);
+  assert.equal(det.promptConfidence, 0.7, "promptConfidence");
+  assert.equal(det.completionConfidence, 0.85, "completionConfidence");
+  assert.deepEqual(det.promptPatterns, ["^\\s*\\d+(?:\\.\\d+)?%/\\S+"], "promptPatterns, anchored at line start");
+  assert.equal(agent.resume?.sessionIdPattern, "pi(?: --session-dir \\S+)? --session (\\S+)", "sessionIdPattern");
+  // Anchoring matters: prose that merely contains a context figure is not a prompt.
+  assert.equal(detectPrompt(["usage was 12%/262k today"], det, null).isPrompt, false, "unanchored context figure is not a prompt");
+});
+
+test("primaryPatterns: every status word of the second pattern reads as working", () => {
+  // Only 'Retrying' has a captured screen; the other words come from Pi's
+  // own status lines and are pinned here so that dropping one fails.
+  for (const word of ["Retrying (1/3) in 4s...", "Compacting context...", "Auto-compacting...", "Summarizing..."]) {
+    const line = "⠙ " + word;
+    assert.equal(detectWorking(line, det).matchTier, "primary", `raw path: ${JSON.stringify(line)}`);
+    assert.equal(detectWorkingFromLines([line], det).matchTier, "primary", `lines path: ${JSON.stringify(line)}`);
+  }
+});
+
+test("documented gaps of promptPatterns, recorded on the live captures", () => {
+  for (const name of LIVE_FIXTURES) {
+    const { raw, meta } = loadFixture(name);
+    const text = stripAnsi(raw);
+    // 1. The post-turn row starts with '↑' (token/cost footer): promptPatterns
+    //    do not read it as a prompt; completionPatterns cover that row.
+    const footer = text.split("\n").find((l) => l.trim().startsWith("↑"));
+    assert.ok(footer, `${name}: footer line present`);
+    assert.equal(detectPrompt([footer.trim()], det, null).isPrompt, false, `${name}: the post-turn row is not a prompt match`);
+    // 2. The 'N%/…' context row is also drawn while Pi is working, so a
+    //    prompt match alone does not mean idle; Daintree must weigh it
+    //    against the working patterns.
+    // marks are offsets into the raw stream: slice raw first, then strip.
+    // Fullscreen redraws the footer more than once, so cut the window at the
+    // FIRST '↑' footer row: no footer text can supply the match.
+    const turn = stripAnsi(raw.slice(meta.marks.workingStart, meta.marks.completionFooter));
+    const firstFooter = turn.indexOf("↑");
+    const during = firstFooter >= 0 ? turn.slice(0, firstFooter) : turn;
+    assert.ok(!during.includes("↑"), `${name}: the turn window holds no footer row`);
+    assert.ok(/\d+(?:\.\d+)?%\/\S+/.test(during), `${name}: an 'N%/…' context row is drawn during the turn`);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1029,7 +1090,7 @@ test("NOT RUN: Daintree runtime replay (ActivityMonitor, @xterm/headless grid)",
     "ActivityMonitor and @xterm/headless rendering needs a Daintree checkout " +
     `with node_modules (this host pins ${DTAINTREE_PIN}; the df-agent-tooling ` +
     "daintree-agents-plugin scripts/replay.mts is that harness). This suite " +
-    "validates the verbatim-ported rules only; the grid path above uses a " +
+    "validates the ported rules only; the grid path above uses a " +
     "minimal PTY emulator, not @xterm/headless.",
 });
 

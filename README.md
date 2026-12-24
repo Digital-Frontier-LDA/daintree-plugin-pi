@@ -13,10 +13,10 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 
 | Contribution | Effect |
 | --- | --- |
-| `contributes.agents` → `pi` | Named, selectable agent: `pi` in the launch menu and composer agent picker. Launches with `--tui-mode regular` so pi renders inline like the built-in agents — output flows into Daintree's scrollback, native scrolling works, and the viewport-based state detection reads the same bottom rows as for Claude/Codex. Fullscreen remains available by editing the agent's launch args or pi's own settings. |
+| `contributes.agents` → `pi` | Named, selectable agent: `pi` in the launch menu and composer agent picker. Launches with `--tui-mode regular` so pi renders inline like the built-in agents — output flows into Daintree's scrollback, native scrolling works, and Daintree reads its state from the terminal output. In a tall pane the regular-mode frame is drawn near the top, so the bottom-rows window can miss the footer; the raw-output path still sees it (see `fixtures/pi/README.md`). Fullscreen remains available by editing the agent's launch args or pi's own settings. |
 | `packages.npm` / `nativePaths` | Found even when `pi` isn't on Daintree's inherited PATH: npm-global `@earendil-works/pi-coding-agent`, and the `pi.dev` installer location `~/.pi/agent/bin/pi` (`%USERPROFILE%\.pi\agent\bin\pi` on Windows). |
 | `executableNames` | Typing `pi` in a plain terminal pane promotes it to the Pi agent (name, icon, detection states), like built-ins. |
-| `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns were captured from a live pi 1.9.0 TUI. |
+| `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns are checked against real Pi 1.11.0 terminal captures in `fixtures/pi/` (`test/pi-state-replay.test.mjs`). |
 | `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
 | `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi "…"`) interactively, or via `--print` headless (marked *exits-after-reply*). |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
@@ -88,7 +88,7 @@ Pi is already available on npm as `@earendil-works/pi-coding-agent`. The plugin 
 
 ## Maintenance
 
-The detection patterns track pi's interactive TUI (pi 1.9.0–1.9.1 at time of writing, both
+The detection patterns track pi's interactive TUI (checked against pi 1.11.0 captures in `fixtures/pi/`, both
 `--tui-mode regular` and fullscreen): the spinner frames are pi-tui's `DEFAULT_FRAMES`
 Braille set, the working line is `── ⠦ Working ──`, the idle footer is `0.0%/262k (auto)`,
 the post-turn footer is `↑2.8k ↓63 … $0.000 …` (token counts render with a `k` suffix
