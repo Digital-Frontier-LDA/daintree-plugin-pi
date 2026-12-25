@@ -18,14 +18,14 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 | `executableNames` | Typing `pi` in a plain terminal pane promotes it to the Pi agent (name, icon, detection states), like built-ins. |
 | `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns are checked against real Pi 1.11.0 terminal captures in `fixtures/pi/` (`test/pi-state-replay.test.mjs`). |
 | `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
-| `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi "…"`) interactively, or via `--print` headless (marked *exits-after-reply*). |
+| `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi -- "…"`) interactively, or via `pi --print -- "…"` headless (marked *exits-after-reply*). The `--` ends option parsing, so a prompt that starts with `-` still arrives as text. Daintree 0.55 refuses a launch that has both a prompt and extra launch flags, because it adds those flags after the prompt. |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
 | `iconId` | Ships pi.dev's logo (`icons/pi.svg`); Daintree renders it as a mask tinted with the agent colour `#F09082`. |
 | `contributes.skills` → `operating-pi` | Teaches the other agents in your terminals how to drive pi from the shell (`pi -p`, sessions, models, MCP). |
 
 ## Requirements
 
-- Daintree **≥ 0.50.0** (`engines.daintree` enforces it; older hosts reject the manifest).
+- Daintree **≥ 0.55.0** (`engines.daintree`; an older Daintree still installs the plugin but warns when it loads it). Daintree 0.54 adds extra launch flags after the prompt, where Pi would read them as message text; 0.55 refuses that launch instead.
 - The Pi CLI installed and authenticated — `curl -fsSL https://pi.dev/install.sh | sh`
   or `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`, then
   `pi auth` / provider env vars. Node ≥ 22.19.
@@ -36,7 +36,7 @@ Dev loop (from this directory, with Daintree running):
 
 ```bash
 npm install
-npm run package      # → digitalfrontier.pi-0.1.0.dntr
+npm run package      # → digitalfrontier.pi-0.4.0.dntr
 npm run install:plugin   # loads it into the running Daintree
 # or iterate with hot reload:
 npm run dev
@@ -48,7 +48,7 @@ the CLI catches up use `npm run package:fallback` — it zips exactly the files 
 packager would ship (`.dntr` is a plain zip; the host validates the manifest at
 install time and is the authoritative gate).
 
-Or install `digitalfrontier.pi-0.1.0.dntr` from the plugin manager
+Or install `digitalfrontier.pi-<version>.dntr` from the plugin manager
 (Settings → Plugins → Install plugin → Install from file).
 
 The install confirms the `agent:register` capability — the only thing this plugin
@@ -59,18 +59,10 @@ contribution is static manifest data).
 
 Pi is already available on npm as `@earendil-works/pi-coding-agent`. The plugin is a separate `.dntr` release asset.
 
-1. Build the archive from this directory. Use the same fallback packaging file list until the npm packager supports all manifest fields:
-
-   ```sh
-   zip -q -X -9 -FS digitalfrontier.pi-0.1.0.dntr plugin.json icons/pi.svg skills/operating-pi.md README.md LICENSE
-   unzip -t digitalfrontier.pi-0.1.0.dntr
-   shasum -a 256 digitalfrontier.pi-0.1.0.dntr > SHA256SUMS
-   shasum -a 256 -c SHA256SUMS
-   ```
-
-2. Publish the exact archive and `SHA256SUMS` as assets on a `v0.1.0` GitHub release. The release repository must be public so Daintree can fetch it without credentials. If this repository stays private, use a public distribution repository with the plugin manifest, icon, skill, README, and license.
+1. Set the same version in `plugin.json` and `package.json`, merge to `main`, then push a tag `v<version>` on that commit.
+2. The release workflow (`.github/workflows/release.yml`) runs the tests, builds `digitalfrontier.pi-<version>.dntr` with `tools/package-release.sh` (`plugin.json` first, as Daintree requires) and `SHA256SUMS`, and attaches both to a draft release. A maintainer checks it and publishes it. To build the same files locally: `npm run package:release` (writes `dist/`).
 3. Install from the versioned release URL in Daintree. Verify that Pi appears in the agent picker, starts with the Pi icon, and can resume the same session.
-4. Open a PR to Daintree's `develop` branch adding an entry to `plugins/catalog.json`. Copy `id: digitalfrontier.pi`, `version: 0.1.0`, and `capabilities: ["agent:register"]` from the archive manifest. Set `repo` to the public distribution repository, `url` to the versioned `.dntr` asset, and `sha256` to the digest of the published bytes. [Daintree listing guide](https://github.com/daintreehq/daintree/blob/develop/plugins/README.md#proposing-a-listing)
+4. Open a PR to Daintree's `develop` branch adding an entry to `plugins/catalog.json`. Copy `id: digitalfrontier.pi`, `version`, and `capabilities: ["agent:register"]` from the archive manifest. Set `repo` to the public distribution repository, `url` to the versioned `.dntr` asset, and `sha256` to the digest of the published bytes. [Daintree listing guide](https://github.com/daintreehq/daintree/blob/develop/plugins/README.md#proposing-a-listing)
 
 ## Known limits (plugin tier, by design)
 

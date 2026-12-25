@@ -13,3 +13,4 @@ node_modules/
 *.dntr
 SHA256SUMS
 dist/
+.daintree/
