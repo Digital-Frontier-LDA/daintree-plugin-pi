@@ -1,7 +1,7 @@
 // Pi extension: fail-closed worker guard for Pi coding-agent sessions on this Mac.
 //
 // Purpose: make Pi refuse the bash commands the fleet hook
-// ~/.daintree/ga-shared/policy/no-interpreter-hook.sh refuses (interpreters,
+// no-interpreter-hook.sh (not in this repository) refuses (interpreters,
 // test runners, heavy, *.py / *-tests.sh scripts), the forms of them that the
 // hook misses, and curl and wget. Policy lives in ./policy.mjs (judgeToolCall); this file only
 // wires it into Pi's tool_call event.
