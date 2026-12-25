@@ -17,6 +17,9 @@
     "test": "node --test test/worker-guard.test.mjs test/pi-state-replay.test.mjs test/prompt-form.test.mjs",
     "package:release": "sh tools/package-release.sh"
   },
+  "overrides": {
+    "minimatch": "^11.0.8"
+  },
   "devDependencies": {
     "daintree-plugin": "^0.1.0"
   }
