@@ -1,0 +1,38 @@
+name: release
+
+# A tag v<version> (matching plugin.json) builds the package and its
+# SHA256SUMS and attaches both to a DRAFT release. A person publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag must be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run validate:known
+      - run: sh tools/package-release.sh "$GITHUB_REF_NAME"
+      - name: Draft release with the package and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.dntr dist/SHA256SUMS \
+            --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "Built from $GITHUB_SHA by the release workflow. Check: sha256sum -c SHA256SUMS"
