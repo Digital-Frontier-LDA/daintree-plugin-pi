@@ -25,7 +25,7 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 
 ## Requirements
 
-- Daintree **≥ 0.54.0** (`engines.daintree` enforces it; older hosts reject the manifest).
+- Daintree **≥ 0.55.0** (`engines.daintree` enforces it; older hosts reject the manifest). Daintree 0.54 adds extra launch flags after the prompt, where Pi would read them as message text; 0.55 refuses that launch instead.
 - The Pi CLI installed and authenticated — `curl -fsSL https://pi.dev/install.sh | sh`
   or `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`, then
   `pi auth` / provider env vars. Node ≥ 22.19.

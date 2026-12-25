@@ -7,7 +7,7 @@
   "tagline": "Run the Pi coding agent as a first-class Daintree agent.",
   "category": "ai",
   "authors": [{ "name": "Digital Frontier" }],
-  "engines": { "daintree": ">=0.54.0" },
+  "engines": { "daintree": ">=0.55.0" },
   "capabilities": ["agent:register"],
   "contributes": {
     "agents": [
