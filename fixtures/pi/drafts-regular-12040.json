@@ -1,0 +1,55 @@
+{
+  "fixture": "drafts-regular-12040",
+  "agent": "pi",
+  "piVersion": "1.11.0",
+  "capturedAt": "2026-12-27T17:21Z",
+  "host": {
+    "os": "macOS 26.6.2 (build 25G83)",
+    "kernel": "Darwin 25.6.0",
+    "arch": "arm64"
+  },
+  "terminal": {
+    "cols": 120,
+    "rows": 40,
+    "recorder": "macOS /usr/bin/script -q (raw PTY master stream); PTY winsize set with 'stty cols 120 rows 40' inside the recorded shell before exec"
+  },
+  "displayMode": "regular",
+  "command": "tools/capture-pi-draft-fixtures.sh 120 40 <outdir>",
+  "env": "env -i HOME=/tmp/pi-fx-home PATH=<pi and node dirs>:/usr/bin:/bin:/usr/local/bin TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC",
+  "cwd": "/tmp/pi-fx-home/cwd",
+  "credentials": "none: throwaway HOME, env scrubbed; fd/rg stubbed in the throwaway HOME",
+  "modelCalls": 0,
+  "inputs": [
+    {
+      "t": 12,
+      "keys": "a made-up line of 286 characters, no Enter (wraps over several rows)"
+    },
+    {
+      "t": 17,
+      "keys": "Ctrl-C (clear)"
+    },
+    {
+      "t": 21,
+      "keys": "two made-up lines joined by Ctrl-J (Pi's newline key), no Enter"
+    },
+    {
+      "t": 26,
+      "keys": "Ctrl-C (clear)"
+    },
+    {
+      "t": 30,
+      "keys": "Ctrl-D on the empty editor (exit)"
+    }
+  ],
+  "drafts": {
+    "long": "This is a made up draft that nobody will send, written only to see how the editor wraps a long line across several rows of the screen, so it keeps going with plain words about weather, gardens, quiet trains, paper maps and tea for well over three hundred characters before it stops here",
+    "lines": [
+      "first line of a made up note",
+      "second line of the same note, still not sent"
+    ]
+  },
+  "redactions": [
+    "throwaway HOME dir -> /tmp/pi-fx-home",
+    "/Users/<username> -> /Users/pi-user"
+  ]
+}

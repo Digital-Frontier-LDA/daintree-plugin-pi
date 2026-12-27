@@ -99,9 +99,29 @@ phrase): `composerEcho`, `workingStart`, `completionFooter`,
 `quitTitle`, `resumeHint` (A); plus `toolStart`, `toolDone`, `cancel` (B) —
 see each `.json`.
 
+## Round 3: unsent drafts (0 model calls)
+
+Method (`tools/capture-pi-draft-fixtures.sh`, provenance only): the round 1
+setup (throwaway HOME, `env -i`, fd/rg stubbed, `script(1)`), regular mode,
+120x40. Enter is never pressed, so nothing is submitted.
+
+- **`drafts-regular-12040`**: at t=12 a made-up line of about 290 characters
+  is typed and wraps over three editor rows; Ctrl-C clears it. At t=21 two
+  made-up lines are typed, joined by Ctrl-J (Pi's newline key); Ctrl-C clears
+  them. Ctrl-D on the empty editor exits. The drafts' text is in the
+  `.json` (`drafts`).
+
+Each draft is sent in one write, so Pi draws it in one frame; the capture has
+no character-by-character typing. The replay test reads the screen at every
+escape-sequence boundary, as Daintree reads its buffer even in the middle of
+a synchronized update (`ESC[?2026h` … `ESC[?2026l`): while each draft is on
+screen every reading is typed, never empty, and once Ctrl-C's redraw has
+finished the editor reads empty. During that redraw the readings pass
+through shorter typed text and empty.
+
 ## Redactions
 
-Round 1: throwaway HOME path → `/tmp/pi-fx-home`; `/Users/<username>` →
+Rounds 1 and 3: throwaway HOME path → `/tmp/pi-fx-home`; `/Users/<username>` →
 `/Users/pi-user` (appeared only in Pi's own `/login` help paths inside
 warning/error text).
 
