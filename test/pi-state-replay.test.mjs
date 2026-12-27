@@ -273,6 +273,41 @@ function daintreeSessionIdMatcher(patternSource) {
   };
 }
 
+// SGR state as Daintree's input-line reader keeps it
+// (shared/utils/terminalInputLine.ts at daintreehq/daintree v0.55.0, applySgr):
+// fg/bg as a palette index or the SGR parameters, "" for the default.
+const SGR_PLAIN = Object.freeze({ dim: false, inverse: false, bg: "", fg: "" });
+function extendedFg(args) {
+  if (args[0] === "5" && args[1] !== undefined && args[1] !== "") return String(Number(args[1]));
+  return ["38", ...args].join(";");
+}
+function applySgr(state, params) {
+  if (params === "") return SGR_PLAIN;
+  let { dim, inverse, bg, fg } = state;
+  const parts = params.split(";");
+  for (let i = 0; i < parts.length; i++) {
+    const code = Number(parts[i].split(":")[0]);
+    if ((code === 38 || code === 48 || code === 58) && !parts[i].includes(":")) {
+      const args = parts[i + 1] === "5" ? 2 : parts[i + 1] === "2" ? 4 : 0;
+      if (code === 48) bg = parts.slice(i, i + args + 1).join(";");
+      if (code === 38) fg = extendedFg(parts.slice(i + 1, i + args + 1));
+      i += args;
+    } else if (code === 38) fg = extendedFg(parts[i].split(":").slice(1));
+    else if (code === 39) fg = "";
+    else if (code >= 30 && code <= 37) fg = String(code - 30);
+    else if (code >= 90 && code <= 97) fg = String(code - 82);
+    else if (code === 48) bg = parts[i];
+    else if (code === 49) bg = "";
+    else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) bg = String(code);
+    else if (code === 0) { dim = false; inverse = false; bg = ""; fg = ""; }
+    else if (code === 2) dim = true;
+    else if (code === 22) dim = false;
+    else if (code === 7) inverse = true;
+    else if (code === 27) inverse = false;
+  }
+  return Object.freeze({ dim, inverse, bg, fg });
+}
+
 // ---------------------------------------------------------------------------
 // Minimal PTY grid emulator — a documented approximation of the
 // @xterm/headless buffer Daintree's getVisibleLines() reads. Handles exactly
@@ -291,6 +326,12 @@ function daintreeSessionIdMatcher(patternSource) {
 // ---------------------------------------------------------------------------
 function makeTerminal(rows, cols) {
   const blank = () => Array.from({ length: rows }, () => Array(cols).fill(" "));
+  // Cell attributes, kept beside the characters for the input-line reader
+  // below (SGR is parsed as Daintree's applySgr does; nothing else reads it).
+  let sgr = SGR_PLAIN;
+  const plainAttrs = () => Array.from({ length: rows }, () => Array.from({ length: cols }, () => SGR_PLAIN));
+  const erased = () => ({ ...SGR_PLAIN, bg: sgr.bg });
+  let attrs = plainAttrs();
   let grid = blank();
   let curRow = 0;
   let curCol = 0;
@@ -346,22 +387,26 @@ function makeTerminal(rows, cols) {
               case "G":
                 clampPos(curRow, (p0 || 1) - 1);
                 break;
+              case "m":
+                sgr = applySgr(sgr, data.slice(i + 2, end));
+                break;
               case "K": {
                 const mode = p0 === undefined ? 0 : p0;
-                if (mode === 2 || mode === 0) for (let c = mode === 2 ? 0 : curCol; c < cols; c++) grid[curRow][c] = " ";
-                else if (mode === 1) for (let c = 0; c <= curCol; c++) grid[curRow][c] = " ";
+                if (mode === 2 || mode === 0) for (let c = mode === 2 ? 0 : curCol; c < cols; c++) { grid[curRow][c] = " "; attrs[curRow][c] = erased(); }
+                else if (mode === 1) for (let c = 0; c <= curCol; c++) { grid[curRow][c] = " "; attrs[curRow][c] = erased(); }
                 break;
               }
               case "J": {
                 const mode = p0 === undefined ? 0 : p0;
                 if (mode === 2) {
                   grid = blank();
+                  attrs = plainAttrs();
                 } else if (mode === 0) {
-                  for (let c = curCol; c < cols; c++) grid[curRow][c] = " ";
-                  for (let r = curRow + 1; r < rows; r++) grid[r].fill(" ");
+                  for (let c = curCol; c < cols; c++) { grid[curRow][c] = " "; attrs[curRow][c] = erased(); }
+                  for (let r = curRow + 1; r < rows; r++) { grid[r].fill(" "); attrs[r] = attrs[r].map(erased); }
                 } else if (mode === 1) {
-                  for (let r = 0; r < curRow; r++) grid[r].fill(" ");
-                  for (let c = 0; c <= curCol; c++) grid[curRow][c] = " ";
+                  for (let r = 0; r < curRow; r++) { grid[r].fill(" "); attrs[r] = attrs[r].map(erased); }
+                  for (let c = 0; c <= curCol; c++) { grid[curRow][c] = " "; attrs[curRow][c] = erased(); }
                 }
                 break;
               }
@@ -383,6 +428,7 @@ function makeTerminal(rows, cols) {
       }
       if (ch === "\x0c") {
         grid = blank();
+        attrs = plainAttrs();
         curRow = 0;
         curCol = 0;
         wrapPending = false;
@@ -414,6 +460,7 @@ function makeTerminal(rows, cols) {
         wrapPending = false;
       }
       grid[curRow][curCol] = ch;
+      attrs[curRow][curCol] = sgr;
       curCol += 1;
       if (curCol >= cols) {
         curCol = cols - 1;
@@ -426,6 +473,7 @@ function makeTerminal(rows, cols) {
     feed,
     lines: () => grid.map((cells) => cells.join("").replace(/\s+$/g, "")),
     cursorLine: () => grid[curRow].join("").replace(/\s+$/g, ""),
+    cells: () => grid.map((row, r) => row.map((char, c) => ({ char, ...attrs[r][c] }))),
   };
 }
 
@@ -1111,3 +1159,103 @@ test("NOT RUN: the default-session-dir hint form is derived, not directly captur
     "default-dir hint directly would require a session in the real agent " +
     "directory, which the capture rules forbid.",
 });
+
+// ---------------------------------------------------------------------------
+// The pi-editor input reader. Daintree 0.55 ships it for Pi
+// (shared/config/inputLineReaders.ts at daintreehq/daintree v0.55.0) and reads
+// it in shared/utils/terminalInputLine.ts (editorBox, readEditorBox). The rule
+// and the reading are ported here so the real Pi captures can be read the way
+// Daintree reads them; both are pinned, so an upstream change has to be a
+// deliberate update. The grid is the minimal emulator above, not Daintree's
+// serialized @xterm/headless buffer (see the NOT RUN runtime replay).
+// ---------------------------------------------------------------------------
+const INPUT_LINE_READERS_V055 = ["pi-editor"];
+const MAX_BOX_ROWS = 40;
+
+// buildInputLineReader: the rule a declared reader stands for; none for no reader.
+function inputLineRule(inputLine) {
+  if (inputLine?.reader === "pi-editor") return { frame: "editor", borderPattern: "^─{3,}\\s*$" };
+  return undefined;
+}
+
+// editorBox + readEditorBox: the rows between the lowest edge and the nearest
+// edge above it, where an edge matches the border and is drawn in a colour or
+// dim throughout; they count only when untinted, with plain cells and exactly
+// one inverse cell (Pi's drawn cursor). Typed when any cell is visible, empty
+// when the box is one row opening with the cursor, unknown otherwise.
+function readInputLine(term, rule) {
+  if (rule === undefined) return { state: "unknown", text: "" };
+  const border = new RegExp(rule.borderPattern, "u");
+  const lines = term.lines();
+  const cells = term.cells();
+  const blankCell = (c) => c.char.trim() === "";
+  const isEdge = (i) => border.test(lines[i]) && cells[i].every((c) => blankCell(c) || c.fg !== "" || c.dim);
+  for (let bottom = cells.length - 1; bottom > 0; bottom--) {
+    if (!isEdge(bottom)) continue;
+    for (let top = bottom - 1; top >= 0 && bottom - top - 1 <= MAX_BOX_ROWS; top--) {
+      if (!isEdge(top)) continue;
+      if (top === bottom - 1) return { state: "unknown", text: "" };
+      const box = cells.slice(top + 1, bottom);
+      if (box.some((row) => row.some((c) => c.bg !== ""))) return { state: "unknown", text: "" };
+      const all = box.flat();
+      if (all.filter((c) => c.inverse).length !== 1) return { state: "unknown", text: "" };
+      if (all.some((c) => !blankCell(c) && (c.fg !== "" || c.dim))) return { state: "unknown", text: "" };
+      if (all.some((c) => !blankCell(c))) {
+        return { state: "typed", text: box.map((row) => row.map((c) => c.char).join("").trimEnd()).join("\n").trim() };
+      }
+      if (box.length === 1 && box[0][0].inverse) return { state: "empty", text: "" };
+      return { state: "unknown", text: "" };
+    }
+    return { state: "unknown", text: "" };
+  }
+  return { state: "unknown", text: "" };
+}
+
+function inputLineAt(raw, meta, offset, rule) {
+  const term = makeTerminal(meta.terminal.rows, meta.terminal.cols);
+  term.feed(raw.slice(0, offset));
+  return readInputLine(term, rule);
+}
+
+const piEditorRule = inputLineRule(agent.inputLine);
+
+test("plugin.json declares the pi-editor input reader that Daintree 0.55 ships", () => {
+  assert.deepEqual(agent.inputLine, { reader: "pi-editor" });
+  assert.ok(INPUT_LINE_READERS_V055.includes(agent.inputLine.reader));
+  assert.equal(manifest.engines.daintree, ">=0.55.0", "the reader needs Daintree 0.55");
+});
+
+test("fixture regular-12040: the declared reader follows a real typed draft: empty, then typed 'hi', then empty once Ctrl-C clears it", () => {
+  // The capture types "hi" without Enter and clears it with Ctrl-C before it
+  // sends anything; errorStart marks the error after the later "hi" + Enter.
+  const { raw, meta } = loadFixture("regular-12040");
+  const seen = [];
+  // Read only between escape sequences: a cut inside one would print its
+  // parameters as text, which no real screen shows.
+  for (let off = 0; off <= meta.marks.errorStart; off++) {
+    if (raw[off] !== "\x1b") continue;
+    const r = inputLineAt(raw, meta, off, piEditorRule);
+    const label = r.state === "typed" ? `typed:${r.text}` : r.state;
+    if (r.state !== "unknown" && seen[seen.length - 1] !== label) seen.push(label);
+  }
+  const firstTyped = seen.indexOf("typed:hi");
+  assert.ok(firstTyped > 0 && seen[firstTyped - 1] === "empty", `readings in order: ${JSON.stringify(seen)}`);
+  assert.ok(seen.slice(firstTyped + 1).includes("empty"), `empty again once cleared: ${JSON.stringify(seen)}`);
+  assert.ok(seen.every((x) => x === "empty" || x.startsWith("typed:")), `readings: ${JSON.stringify(seen)}`);
+});
+
+test("fixture live-regular-12040: the declared reader reads the editor empty after the reply", () => {
+  const { raw, meta } = loadFixture("live-regular-12040");
+  const m = meta.marks;
+  const r = inputLineAt(raw, meta, m.completionFooter + m.completionFooterPhrase.length, piEditorRule);
+  assert.deepEqual(r, { state: "empty", text: "" });
+});
+
+test("without the inputLine declaration the same screens read unknown", () => {
+  const { raw, meta } = loadFixture("live-regular-12040");
+  const m = meta.marks;
+  assert.equal(inputLineRule(undefined), undefined);
+  const r = inputLineAt(raw, meta, m.completionFooter + m.completionFooterPhrase.length, inputLineRule(undefined));
+  assert.equal(r.state, "unknown");
+});
+
