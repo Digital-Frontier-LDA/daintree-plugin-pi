@@ -212,3 +212,13 @@ matcher's decision (declared pattern ↔ hint present in the fixtures, with
 the declared pattern proven to extract the live session id from BOTH the
 captured hint verbatim and the derived plain form, compiled with `"gd"`
 the way Daintree does).
+
+## Pane restore, Pi 1.12.0 (linux-1120-sessions)
+
+Recorded by the hand-started pi-capture workflow on GitHub's throwaway runner with tools/capture-pi-session-fixtures.sh: a throwaway HOME, no credentials, and a made-up model server on 127.0.0.1 that answers with one fixed made-up sentence; all text is made up. Each .raw is one script(1) recording and holds its command and exit code. summary.txt lists the 14 checks (all PASS); server.log shows the three made-up messages and nothing else.
+
+- untouched-*: a pane nobody typed in. The old restore args (--session <id>) end it with "No session found"; the new ones (--session-id <id>) start it empty.
+- used-*: a pane with one message. Both args reopen it with that message.
+- other-*: a conversation under another folder. The new args open an empty pane in the pane's folder; after one message there, the id alone opens the new one, and the old conversation opens by its file path, unchanged.
+
+The paths under /tmp/pi-sess.* are the runner's throwaway folders.

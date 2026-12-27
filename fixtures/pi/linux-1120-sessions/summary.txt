@@ -1,0 +1,27 @@
+untouched-launch exit=0
+untouched-restore-old exit=1
+untouched-restore-new exit=0
+used-launch exit=0
+used-restore-old exit=0
+used-restore-new exit=0
+other-launch exit=0
+other-restore-new exit=0
+other-id-alone exit=0
+other-by-path exit=0
+file --tmp-pi-sess.7deLFQ-old-place--/2026-12-27T20-34-08-632Z_0a1b2c3d-0000-4000-8000-00000000000c.jsonl sha256=2acc51e894c0bf0c78fac8445363899d4c715f90f65d03035004789a8b1dd10b
+file --tmp-pi-sess.7deLFQ-pane--/2026-12-27T20-33-19-606Z_0a1b2c3d-0000-4000-8000-00000000000b.jsonl sha256=573510bfb0552300614e2ff26fb544fa2944f994fb3938f77557970edad446d9
+file --tmp-pi-sess.7deLFQ-pane--/2026-12-27T20-34-31-645Z_0a1b2c3d-0000-4000-8000-00000000000c.jsonl sha256=a624a8ec5fe9c277a96e75a39279c8eccef7d08c933678d41975b26aaca87320
+PASS untouched: the launch starts
+PASS untouched: old args end the pane (exit 1, No session found matching the id)
+PASS untouched: new args start the pane
+PASS untouched: no session file at all after the launch and after the restore
+PASS used: the launch got the made-up reply
+PASS used: old args show the first message again
+PASS used: new args show the first message again
+PASS other folder: the first conversation got the made-up reply
+PASS other folder: new args ask nothing, show no old text, and the typed message got a reply
+PASS other folder: the pane's new file has the id, the pane folder and exactly one user message, the new one
+PASS other folder: after one message, the id alone opens the new one
+PASS other folder: the old file opens by its path, with its old text
+PASS other folder: the old file is unchanged
+PASS model: exactly the three messages reached 127.0.0.1, and nothing else was asked

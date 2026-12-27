@@ -50,6 +50,14 @@ pi --session <session-id>
 - Stored under `~/.pi/agent/sessions/<cwd-slug>/` as JSONL files; each records its
   working directory and never changes it. `--session-id <id>` opens the directory's
   existing session with that id, creating it otherwise (stable id across relaunches).
+- Daintree restores a Pi pane with `--session-id <id>`. A pane nobody typed in, or
+  one whose conversation is stored under another folder, comes back as an empty
+  conversation. The old conversation's file is untouched: find it with
+  `grep -l '"type":"session".*"id":"<id>"' ~/.pi/agent/sessions/*/*.jsonl` (a custom
+  session folder is flat: `<folder>/*.jsonl`; take the file whose first line names
+  the old folder as `cwd`) and open it with `pi --session <path>`. Do not rely on
+  `pi --session <id>`: once one message is typed in the empty conversation, the id
+  opens that one instead.
 - `/session` inside a session shows file, id, message count, tokens and cost.
 - Sessions compact automatically near the model's context limit (history summarized,
   original entries retained).
@@ -106,7 +114,8 @@ pi --session <session-id>
   be used for it.
 - Do not pass `--continue`, `--session` or `--session-id` in a Daintree launch's
   flags: Daintree already adds `--session-id <uuid>` to every Pi launch, and Pi
-  fails to start with the pair. Resume through Daintree's own session resume instead.
+  fails to start with the pair; Daintree refuses a launch whose flags add
+  `--continue`. Resume through Daintree's own session resume instead.
 - This plugin declares no `promptHintPatterns`. Daintree matches a hint against
   the last screen lines even when the editor holds a draft, and nothing outside
   Pi's editor differs between a blank editor and a draft, so any hint would report
