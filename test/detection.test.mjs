@@ -3,11 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { trustedPattern } from "./trusted-pattern.mjs";
 
 const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8"));
 const agent = manifest.contributes.agents.find((a) => a.id === "pi");
 const det = agent.detection;
-const rx = (list = []) => list.map((s) => new RegExp(s));
+const rx = (list = []) => list.map((s) => trustedPattern(s));
 
 const RULE = "─".repeat(78);
 const FRESH_FOOTER = "0.0%/262k (auto)                                  (provider) model • high";
@@ -37,7 +38,7 @@ const anyMatch = (patterns, lines) => lines.some((l) => patterns.some((p) => p.t
 test("every detection pattern compiles and required fields are present", () => {
   assert.ok(det.primaryPatterns.length > 0);
   for (const key of Object.keys(det).filter((k) => k.endsWith("Patterns"))) {
-    for (const s of det[key]) assert.doesNotThrow(() => new RegExp(s), key + ": " + s);
+    for (const s of det[key]) assert.doesNotThrow(() => trustedPattern(s), key + ": " + s);
   }
   assert.ok(det.scanLineCount >= 1 && det.scanLineCount <= 1000);
 });
@@ -80,4 +81,11 @@ test("Daintree-assigned --session-id and caller resume flags are distinct option
   assert.deepEqual(agent.resume.resumeLatestArgs, ["--continue"]);
   const skill = readFileSync(new URL("../skills/operating-pi.md", import.meta.url), "utf8");
   assert.match(skill, /Do not pass \`--continue\`, \`--session\` or \`--session-id\`/);
+});
+
+test("trustedPattern refuses a pattern that is too long or not a string", async () => {
+  const { MAX_PATTERN_LENGTH } = await import("./trusted-pattern.mjs");
+  assert.throws(() => trustedPattern("a".repeat(MAX_PATTERN_LENGTH + 1)), RangeError);
+  assert.throws(() => trustedPattern(undefined), TypeError);
+  assert.equal(trustedPattern("a".repeat(MAX_PATTERN_LENGTH)).source.length, MAX_PATTERN_LENGTH);
 });
