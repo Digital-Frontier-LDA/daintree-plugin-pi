@@ -19,6 +19,7 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 | `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns are checked against real Pi 1.11.0 terminal captures in `fixtures/pi/` (`test/pi-state-replay.test.mjs`). |
 | `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
 | `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi -- "…"`) interactively, or via `pi --print -- "…"` headless (marked *exits-after-reply*). The `--` ends option parsing, so a prompt that starts with `-` still arrives as text. Daintree 0.55 refuses a launch that has both a prompt and extra launch flags, because it adds those flags after the prompt. |
+| `inputLine` → `pi-editor` | Daintree reads Pi's editor, the rows between its two lowest rules, with the reader Daintree 0.55 ships for Pi, so a pane can report its input line as empty instead of always `unknown`. Daintree reads an empty editor from Pi's drawn cursor at the default `editorPaddingX` 0; at another padding a blank editor reads `unknown`, and with `showHardwareCursor` Pi draws no cursor, so every editor, blank or typed, reads `unknown`. |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
 | `iconId` | Ships pi.dev's logo (`icons/pi.svg`); Daintree renders it as a mask tinted with the agent colour `#F09082`. |
 | `contributes.skills` → `operating-pi` | Teaches the other agents in your terminals how to drive pi from the shell (`pi -p`, sessions, models, MCP). |
@@ -36,7 +37,7 @@ Dev loop (from this directory, with Daintree running):
 
 ```bash
 npm install
-npm run package      # → digitalfrontier.pi-0.4.0.dntr
+npm run package      # → digitalfrontier.pi-0.5.0.dntr
 npm run install:plugin   # loads it into the running Daintree
 # or iterate with hot reload:
 npm run dev

@@ -9,7 +9,7 @@ set -u
 BIN=./node_modules/.bin/daintree-plugin
 PKG=./node_modules/daintree-plugin/package.json
 WANT_VERSION=0.1.0
-KNOWN='✗  contributes.agents.0: Unrecognized keys: "packages", "nativePaths", "executableNames", "resume", "initialPromptForm"'
+KNOWN='✗  contributes.agents.0: Unrecognized keys: "packages", "nativePaths", "executableNames", "resume", "initialPromptForm", "inputLine"'
 [ -x "$BIN" ] && [ -r "$PKG" ] || { echo "validate-known: FAIL (no locked daintree-plugin; run npm ci first)"; exit 1; }
 ver=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$PKG" | head -1)
 out=$("$BIN" validate 2>&1); rc=$?

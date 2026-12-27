@@ -71,8 +71,10 @@ pi --session <session-id>
   line means working, the context footer before the first reply means a prompt, and
   the `↑… ↓… $…` usage footer after a reply means completed. None of these says
   whether the editor is empty: the footer stays on screen while a draft is typed.
-- This plugin declares no `inputLine` reader, so Daintree reads Pi's editor as
-  `inputLine: unknown`. Treat a done handback as proof the marker printed, not
+- This plugin declares Daintree's `pi-editor` input reader, so Daintree 0.55
+  reads the rows between Pi's two lowest rules and can report the editor empty
+  or typed. At a non-default `editorPaddingX` a blank editor reads `unknown`; with
+  `showHardwareCursor` every editor reads `unknown`. Treat a done handback as proof the marker printed, not
   that the pane is idle.
 - **Close a Pi pane only when it is both finished and yours.** Both halves are
   required; failing either one keeps the pane open. `tools/close-gate.mjs` in the
