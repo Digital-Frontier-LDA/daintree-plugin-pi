@@ -1,0 +1,65 @@
+name: pi-capture
+
+# Started by hand only. Installs exact Pi versions from the npm registry with
+# --ignore-scripts, checks each package against the integrity value written
+# here, and records terminal captures with no credentials, a throwaway HOME
+# and made-up text only. Enter is never pressed, so nothing is submitted and
+# no model is called. The captures come back as an artifact, which is public:
+# they hold only Pi's own screens and the made-up text in the capture scripts.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install exact Pi versions (integrity checked, no install scripts)
+        run: |
+          set -eu
+          install_pi() {
+            v=$1; want=$2; d="$RUNNER_TEMP/pi-$v"
+            mkdir -p "$d"
+            npm pack --silent --pack-destination "$d" "@earendil-works/pi-coding-agent@$v" >/dev/null
+            tgz="$d/earendil-works-pi-coding-agent-$v.tgz"
+            got="sha512-$(openssl dgst -sha512 -binary "$tgz" | base64 -w0)"
+            if [ "$got" != "$want" ]; then echo "integrity mismatch for $v"; exit 1; fi
+            npm install --ignore-scripts --no-audit --no-fund --prefix "$d/prefix" "$tgz" >/dev/null
+            test -x "$d/prefix/node_modules/.bin/pi"
+          }
+          # Integrity values from the npm registry (dist.integrity).
+          install_pi 1.12.0 'sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ=='
+          install_pi 1.11.0 'sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA=='
+      - name: Capture 1.12.0 and the 1.11.0 control (made-up text, Enter never pressed)
+        env:
+          PI_NO_ENTER: "1"
+        run: |
+          set -eu
+          for v in 1.12.0 1.11.0; do
+            out="$RUNNER_TEMP/captures/$v"
+            PI_BIN="$RUNNER_TEMP/pi-$v/prefix/node_modules/.bin/pi"
+            export PI_BIN
+            sh tools/capture-pi-fixtures.sh 120 40 regular "$out"
+            sh tools/capture-pi-fixtures.sh 120 40 fullscreen "$out"
+            sh tools/capture-pi-draft-fixtures.sh 120 40 "$out"
+            for f in "$out"/*.raw; do
+              grep -q "v$v" "$f" || { echo "no Pi $v banner in $f"; exit 1; }
+            done
+            set -- "$out"/*.raw
+            test "$#" -eq 3
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pi-captures
+          path: ${{ runner.temp }}/captures
+          retention-days: 7
+          if-no-files-found: error

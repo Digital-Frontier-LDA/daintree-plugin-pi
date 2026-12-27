@@ -12,7 +12,8 @@
 # break) is typed and cleared, and Ctrl-D on the empty editor exits. A watchdog
 # stops the recorder after 60 s if Pi has not exited.
 # Redaction (throwaway path, username) is done by hand; see fixtures/pi/README.md.
-# Provenance only: not run in CI, not part of the test suite.
+# Not part of the test suite; the pi-capture workflow runs it only when
+# started by hand (PI_BIN).
 set -eu
 
 C=${1:?cols}
@@ -28,7 +29,15 @@ cp "$T/.pi/agent/bin/fd" "$T/.pi/agent/bin/rg"
 chmod +x "$T/.pi/agent/bin/fd" "$T/.pi/agent/bin/rg"
 
 NB=$(dirname "$(command -v node)")
-PB=$(dirname "$(command -v pi)")
+# PI_BIN names the pi to run (default: the one on PATH).
+PI=${PI_BIN:-$(command -v pi)}
+PB=$(dirname "$PI")
+# The recorder runs "pi" from PATH, so the chosen file must be named pi.
+[ "$(basename "$PI")" = pi ] || { echo "PI_BIN must name a file called pi: $PI" >&2; exit 1; }
+
+# macOS script(1) takes the file then the command; util-linux takes -c.
+CMD="stty cols $C rows $R 2>/dev/null; exec pi --tui-mode regular"
+if [ "$(uname)" = Darwin ]; then set -- script -q "$T/out.raw" sh -c "$CMD"; else set -- script -q -e -c "$CMD" "$T/out.raw"; fi
 
 cd "$T/cwd"
 { sleep 12; printf '%s' 'This is a made up draft that nobody will send, written only to see how the editor wraps a long line across several rows of the screen, so it keeps going with plain words about weather, gardens, quiet trains, paper maps and tea for well over three hundred characters before it stops here'; sleep 5; printf '\003'; \
@@ -37,12 +46,16 @@ cd "$T/cwd"
 | env -i HOME="$T" \
     PATH="$PB:$NB:/usr/bin:/bin:/usr/local/bin" \
     TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC \
-  script -q "$T/out.raw" sh -c "stty cols $C rows $R 2>/dev/null; exec pi --tui-mode regular" &
+  "$@" &
 REC=$!
-( sleep 60; kill "$REC" 2>/dev/null ) &
+# Watchdog: stop the recorder after 60 s and leave a mark, so a timeout fails.
+# Its output goes to /dev/null so a leftover sleep holds no caller's pipe open.
+( sleep 60; touch "$T/timed-out"; kill "$REC" 2>/dev/null ) >/dev/null 2>&1 &
 WD=$!
-wait "$REC" || true
+if wait "$REC"; then RC=0; else RC=$?; fi
 kill "$WD" 2>/dev/null || true
+if [ -e "$T/timed-out" ]; then echo "capture FAILED: Pi did not exit within 60 s" >&2; exit 1; fi
+if [ "$RC" != 0 ]; then echo "capture FAILED: the recorder exited with $RC" >&2; exit 1; fi
 
 cp "$T/out.raw" "$O/drafts-regular-${C}x${R}.raw"
 echo "captured: $O/drafts-regular-${C}x${R}.raw (throwaway HOME was $T; redact before committing)"
