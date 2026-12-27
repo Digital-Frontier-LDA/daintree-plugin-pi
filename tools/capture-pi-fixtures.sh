@@ -58,10 +58,13 @@ cd "$T/cwd"
     TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC \
   "$@" &
 REC=$!
-( sleep 90; kill "$REC" 2>/dev/null ) &
+# Watchdog: stop the recorder after 90 s and leave a mark, so a timeout fails.
+( sleep 90; touch "$T/timed-out"; kill "$REC" 2>/dev/null ) &
 WD=$!
-wait "$REC" || true
+if wait "$REC"; then RC=0; else RC=$?; fi
 kill "$WD" 2>/dev/null || true
+if [ -e "$T/timed-out" ]; then echo "capture FAILED: Pi did not exit within 90 s" >&2; exit 1; fi
+if [ "$RC" != 0 ]; then echo "capture FAILED: the recorder exited with $RC" >&2; exit 1; fi
 
 cp "$T/out.raw" "$O/$M-${C}x${R}.raw"
 echo "captured: $O/$M-${C}x${R}.raw (throwaway HOME was $T; redact before committing)"

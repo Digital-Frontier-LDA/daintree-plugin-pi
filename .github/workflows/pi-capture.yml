@@ -51,6 +51,10 @@ jobs:
             sh tools/capture-pi-fixtures.sh 120 40 regular "$out"
             sh tools/capture-pi-fixtures.sh 120 40 fullscreen "$out"
             sh tools/capture-pi-draft-fixtures.sh 120 40 "$out"
+            for f in "$out"/*.raw; do
+              grep -q "v$v" "$f" || { echo "no Pi $v banner in $f"; exit 1; }
+            done
+            test "$(ls "$out"/*.raw | wc -l)" -eq 3
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
