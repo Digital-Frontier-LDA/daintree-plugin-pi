@@ -30,6 +30,7 @@ started=$(stat -c %Y "$X/hang/pid" 2>/dev/null || echo 0)
 took=$((returned - started))
 if [ "$started" -gt 0 ] && [ "$took" -le 50 ]; then say PASS "the capture returned ${took}s after the pi started (limit 45 s + 5 s)"; else say FAIL "the capture returned ${took}s after the pi started"; fi
 if grep -q "did not exit within 45 s" "$X/hang.log"; then say PASS "the timeout is named"; else say FAIL "no timeout message"; fi
+if grep -q "^FAIL untouched-launch did not exit within 45 s$" "$X/out-hang/summary.txt"; then say PASS "the timeout is in summary.txt"; else say FAIL "summary.txt does not record the timeout"; fi
 sleep 2
 PID=$(cat "$X/hang/pid" 2>/dev/null || echo "")
 if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then say FAIL "the hung pi is still running"; kill "$PID" 2>/dev/null || true; else say PASS "the hung pi was ended"; fi

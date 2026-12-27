@@ -75,7 +75,12 @@ rec() {
       PATH="$PB:$NB:/usr/bin:/bin:/usr/local/bin" \
       TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC \
       timeout -k 5 45 script -q -e -c "$CMD" "$O/$step.raw" ); then RC=0; else RC=$?; fi
-  if [ "$RC" = 124 ] || [ "$RC" = 137 ]; then echo "capture FAILED: $step did not exit within 45 s" >&2; exit 1; fi
+  if [ "$RC" = 124 ] || [ "$RC" = 137 ]; then
+    echo "$step exit=$RC" >> "$S"
+    echo "FAIL $step did not exit within 45 s" >> "$S"
+    echo "capture FAILED: $step did not exit within 45 s" >&2
+    exit 1
+  fi
   echo "$step exit=$RC" >> "$S"
 }
 
@@ -131,7 +136,11 @@ rec used-restore-new "$T/pane" exit_only --session-id "$V"
 MSG=$OLD_TEXT
 rec other-launch "$T/old-place" say_then_exit --session-id "$W"
 OLDF=$(session_file "$W" old-place) || true
-[ -n "$OLDF" ] || { echo "capture FAILED: no file for the old conversation" >&2; exit 1; }
+if [ -z "$OLDF" ]; then
+  echo "FAIL no session file for the conversation under the other folder" >> "$S"
+  echo "capture FAILED: no file for the old conversation" >&2
+  exit 1
+fi
 OLDSUM=$(sha256sum "$OLDF" | cut -c1-64)
 MSG=$NEW_TEXT
 rec other-restore-new "$T/pane" say_then_exit --session-id "$W"
