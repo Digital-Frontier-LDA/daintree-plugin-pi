@@ -1,7 +1,8 @@
 // A made-up model server for Pi captures on a throwaway runner. It speaks
 // just enough of the OpenAI chat-completions API for Pi's openai-completions
 // provider: every request gets the same made-up reply, streamed. It binds to
-// 127.0.0.1 only, keeps no request content, and prints one line per request.
+// 127.0.0.1 only, keeps no request content, prints "listening" once bound and
+// one fixed label per request ("chat", "models" or "other"), never a path.
 //
 //   node tools/fake-openai-server.mjs <port>
 import http from "node:http";
@@ -14,16 +15,18 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 const REPLY = "This is a made up reply from a local test server.";
 
 const server = http.createServer((req, res) => {
-  console.log(`${req.method} ${req.url}`);
   if (req.method === "GET" && req.url === "/v1/models") {
+    console.log("models");
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ object: "list", data: [{ id: "made-up-model", object: "model" }] }));
     return;
   }
   if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
+    console.log("other");
     res.writeHead(404).end();
     return;
   }
+  console.log("chat");
   let body = "";
   req.setEncoding("utf8");
   req.on("data", (chunk) => {
@@ -53,4 +56,8 @@ const server = http.createServer((req, res) => {
     res.end("data: [DONE]\n\n");
   });
 });
-server.listen(port, "127.0.0.1");
+server.on("error", (err) => {
+  console.error(`server error: ${err.code ?? "unknown"}`);
+  process.exit(1);
+});
+server.listen(port, "127.0.0.1", () => console.log("listening"));

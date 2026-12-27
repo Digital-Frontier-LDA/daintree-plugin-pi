@@ -17,7 +17,7 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -42,6 +42,7 @@ jobs:
           install_pi 1.12.0 'sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ=='
           install_pi 1.11.0 'sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA=='
       - name: Capture 1.12.0 and the 1.11.0 control (made-up text, Enter never pressed)
+        timeout-minutes: 8
         env:
           PI_NO_ENTER: "1"
         run: |
@@ -60,6 +61,7 @@ jobs:
             test "$#" -eq 3
           done
       - name: Capture pane restore on 1.12.0 (old and new resume args, made-up local model)
+        timeout-minutes: 8
         run: |
           set -eu
           PI_BIN="$RUNNER_TEMP/pi-1.12.0/prefix/node_modules/.bin/pi"

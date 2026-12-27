@@ -42,7 +42,13 @@ printf '{"defaultProvider":"local","defaultModel":"made-up-model"}\n' > "$H/.pi/
 node "$HERE/fake-openai-server.mjs" "$PORT" > "$O/server.log" 2>&1 &
 SRV=$!
 trap 'kill "$SRV" 2>/dev/null || true' EXIT
-sleep 1
+# Messages are sent only once the server has bound 127.0.0.1:$PORT.
+i=0
+until grep -q '^listening$' "$O/server.log"; do
+  i=$((i + 1))
+  [ "$i" -le 50 ] || { echo "capture FAILED: the made-up model server did not start" >&2; exit 1; }
+  sleep 0.1
+done
 
 # Made-up session ids, one per scenario.
 U=0a1b2c3d-0000-4000-8000-00000000000a   # untouched pane
@@ -59,21 +65,17 @@ S="$O/summary.txt"
 exit_only() { sleep 10; printf '\004'; sleep 3; }
 say_then_exit() { sleep 10; printf '%s' "$MSG"; printf '\r'; sleep 10; printf '\004'; sleep 3; }
 
-# rec <step> <folder> <keys> <pi args...>: one recording; its exit code goes to summary.txt.
+# rec <step> <folder> <keys> <pi args...>: one recording; its exit code goes
+# to summary.txt. timeout(1) stops the recorder after 45 s (then kills it 5 s
+# later); closing its terminal ends Pi with it. A timeout fails the capture.
 rec() {
   step=$1; dir=$2; keys=$3; shift 3
   CMD="stty cols 120 rows 40 2>/dev/null; exec pi --tui-mode regular $*"
-  rm -f "$T/timed-out"
-  ( cd "$dir" && "$keys" | env -i HOME="$H" \
+  if ( cd "$dir" && "$keys" | env -i HOME="$H" \
       PATH="$PB:$NB:/usr/bin:/bin:/usr/local/bin" \
       TERM=xterm-256color LANG=en_US.UTF-8 TZ=UTC \
-      script -q -e -c "$CMD" "$O/$step.raw" ) &
-  REC=$!
-  ( sleep 60; touch "$T/timed-out"; kill "$REC" 2>/dev/null ) >/dev/null 2>&1 &
-  WD=$!
-  if wait "$REC"; then RC=0; else RC=$?; fi
-  kill "$WD" 2>/dev/null || true
-  if [ -e "$T/timed-out" ]; then echo "capture FAILED: $step did not exit within 60 s" >&2; exit 1; fi
+      timeout -k 5 45 script -q -e -c "$CMD" "$O/$step.raw" ); then RC=0; else RC=$?; fi
+  if [ "$RC" = 124 ] || [ "$RC" = 137 ]; then echo "capture FAILED: $step did not exit within 45 s" >&2; exit 1; fi
   echo "$step exit=$RC" >> "$S"
 }
 
@@ -88,6 +90,15 @@ files() {
     [ -e "$f" ] || continue
     echo "file $(basename "$(dirname "$f")")/$(basename "$f") sha256=$(sha256sum "$f" | cut -c1-64)" >> "$S"
   done
+}
+
+# session_file <id> <folder name>: the session file with that id whose header names that folder.
+session_file() {
+  for f in "$H/.pi/agent/sessions"/*/*.jsonl; do
+    [ -e "$f" ] || continue
+    if head -n 1 "$f" | grep -q -F "\"id\":\"$1\"" && head -n 1 "$f" | grep -q -F "/$2\""; then echo "$f"; return 0; fi
+  done
+  return 1
 }
 
 # 1. Untouched pane: launched, closed before any message; Pi writes no file.
@@ -105,10 +116,7 @@ rec used-restore-new "$T/pane" exit_only --session-id "$V"
 #    folder, one message typed there, and the way back by the old file's path.
 MSG=$OLD_TEXT
 rec other-launch "$T/old-place" say_then_exit --session-id "$W"
-OLDF=""
-for f in "$H/.pi/agent/sessions"/*/*.jsonl; do
-  if head -n 1 "$f" | grep -q -F "\"id\":\"$W\"" && head -n 1 "$f" | grep -q -F "old-place"; then OLDF=$f; fi
-done
+OLDF=$(session_file "$W" old-place) || true
 [ -n "$OLDF" ] || { echo "capture FAILED: no file for the old conversation" >&2; exit 1; }
 OLDSUM=$(sha256sum "$OLDF" | cut -c1-64)
 MSG=$NEW_TEXT
@@ -117,21 +125,30 @@ rec other-id-alone "$T/pane" exit_only --session "$W"
 rec other-by-path "$T/pane" exit_only --session "$OLDF"
 files
 
-untouched_old() { [ "$(code untouched-restore-old)" != 0 ] && has untouched-restore-old "No session found matching"; }
-untouched_new() { [ "$(code untouched-restore-new)" = 0 ] && ! has untouched-restore-new "No session found"; }
-used_reply() { has used-launch "$REPLY"; }
-used_old() { [ "$(code used-restore-old)" = 0 ] && has used-restore-old "$USED_TEXT"; }
-used_new() { [ "$(code used-restore-new)" = 0 ] && has used-restore-new "$USED_TEXT"; }
-other_new() { [ "$(code other-restore-new)" = 0 ] && ! has other-restore-new "Fork this session" && ! has other-restore-new "$OLD_TEXT"; }
-other_id() { has other-id-alone "$NEW_TEXT" && ! has other-id-alone "$OLD_TEXT"; }
-other_path() { [ "$(code other-by-path)" = 0 ] && has other-by-path "$OLD_TEXT"; }
+ok() { [ "$(code "$1")" = 0 ] && has "$1" "Press ctrl+o to show full startup help"; }
+untouched_launch() { ok untouched-launch; }
+untouched_old() { [ "$(code untouched-restore-old)" = 1 ] && has untouched-restore-old "No session found matching '$U'"; }
+untouched_new() { ok untouched-restore-new && ! has untouched-restore-new "No session found"; }
+untouched_nofile() { ! session_file "$U" pane >/dev/null; }
+used_reply() { ok used-launch && has used-launch "$REPLY"; }
+used_old() { ok used-restore-old && has used-restore-old "$USED_TEXT"; }
+used_new() { ok used-restore-new && has used-restore-new "$USED_TEXT"; }
+other_launch() { ok other-launch && has other-launch "$REPLY"; }
+other_new() { ok other-restore-new && has other-restore-new "$REPLY" && ! has other-restore-new "Fork this session" && ! has other-restore-new "$OLD_TEXT"; }
+other_newfile() { f=$(session_file "$W" pane) && grep -q -F "$NEW_TEXT" "$f" && ! grep -q -F "$OLD_TEXT" "$f"; }
+other_id() { ok other-id-alone && has other-id-alone "$NEW_TEXT" && ! has other-id-alone "$OLD_TEXT"; }
+other_path() { ok other-by-path && has other-by-path "$OLD_TEXT"; }
 other_kept() { [ "$(sha256sum "$OLDF" | cut -c1-64)" = "$OLDSUM" ]; }
-check "untouched: old args end the pane (exit non-zero, No session found)" untouched_old
-check "untouched: new args start the pane (exit 0)" untouched_new
+check "untouched: the launch starts" untouched_launch
+check "untouched: old args end the pane (exit 1, No session found matching the id)" untouched_old
+check "untouched: new args start the pane" untouched_new
+check "untouched: no session file was written" untouched_nofile
 check "used: the launch got the made-up reply" used_reply
 check "used: old args show the first message again" used_old
 check "used: new args show the first message again" used_new
-check "other folder: new args ask nothing and show no old text" other_new
+check "other folder: the first conversation got the made-up reply" other_launch
+check "other folder: new args ask nothing, show no old text, and the typed message got a reply" other_new
+check "other folder: the pane's new file has the id, the pane folder and only the new message" other_newfile
 check "other folder: after one message, the id alone opens the new one" other_id
 check "other folder: the old file opens by its path, with its old text" other_path
 check "other folder: the old file is unchanged" other_kept
