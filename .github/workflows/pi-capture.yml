@@ -3,8 +3,10 @@ name: pi-capture
 # Started by hand only. Installs exact Pi versions from the npm registry with
 # --ignore-scripts, checks each package against the integrity value written
 # here, and records terminal captures with no credentials, a throwaway HOME
-# and made-up text only. Enter is never pressed, so nothing is submitted and
-# no model is called. The captures come back as an artifact, which is public:
+# and made-up text only. Enter is never pressed in the startup and draft
+# captures; the pane-restore capture sends messages only to a made-up model
+# server on 127.0.0.1 (tools/fake-openai-server.mjs), so no outside model is
+# ever called. The captures come back as an artifact, which is public:
 # they hold only Pi's own screens and the made-up text in the capture scripts.
 on:
   workflow_dispatch:
@@ -15,7 +17,7 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -57,7 +59,15 @@ jobs:
             set -- "$out"/*.raw
             test "$#" -eq 3
           done
+      - name: Capture pane restore on 1.12.0 (old and new resume args, made-up local model)
+        run: |
+          set -eu
+          PI_BIN="$RUNNER_TEMP/pi-1.12.0/prefix/node_modules/.bin/pi"
+          export PI_BIN
+          sh tools/capture-pi-session-fixtures.sh "$RUNNER_TEMP/captures/sessions-1.12.0"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        # Uploaded even when a check failed, so the captures show why.
+        if: always()
         with:
           name: pi-captures
           path: ${{ runner.temp }}/captures
