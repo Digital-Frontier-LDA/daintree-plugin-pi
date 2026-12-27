@@ -32,6 +32,8 @@ NB=$(dirname "$(command -v node)")
 # PI_BIN names the pi to run (default: the one on PATH).
 PI=${PI_BIN:-$(command -v pi)}
 PB=$(dirname "$PI")
+# The recorder runs "pi" from PATH, so the chosen file must be named pi.
+[ "$(basename "$PI")" = pi ] || { echo "PI_BIN must name a file called pi: $PI" >&2; exit 1; }
 
 # macOS script(1) takes the file then the command; util-linux takes -c.
 CMD="stty cols $C rows $R 2>/dev/null; exec pi --tui-mode regular"
@@ -47,7 +49,8 @@ cd "$T/cwd"
   "$@" &
 REC=$!
 # Watchdog: stop the recorder after 60 s and leave a mark, so a timeout fails.
-( sleep 60; touch "$T/timed-out"; kill "$REC" 2>/dev/null ) &
+# Its output goes to /dev/null so a leftover sleep holds no caller's pipe open.
+( sleep 60; touch "$T/timed-out"; kill "$REC" 2>/dev/null ) >/dev/null 2>&1 &
 WD=$!
 if wait "$REC"; then RC=0; else RC=$?; fi
 kill "$WD" 2>/dev/null || true
