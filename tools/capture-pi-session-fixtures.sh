@@ -5,7 +5,7 @@
 #
 #   PI_BIN=<path to pi> tools/capture-pi-session-fixtures.sh <outdir>
 #
-# Linux runner only (util-linux script(1)); the pi-capture workflow runs it
+# Linux runner only (util-linux script(1), jq); the pi-capture workflow runs it
 # when started by hand. Like the other capture scripts: a throwaway HOME, env
 # -i, fd/rg stubbed, made-up text, 120x40, regular mode. Unlike them, messages
 # are sent (Enter) so a pane can be "used", but only to a made-up model server
@@ -92,6 +92,18 @@ files() {
   done
 }
 
+# count_files: how many session files exist (any id, any folder, empty or not).
+count_files() { find "$H/.pi/agent/sessions" -type f -name '*.jsonl' 2>/dev/null | wc -l | tr -d ' '; }
+
+# only_user_message <file> <text>: the file's header names the pane folder and
+# the id, and it holds exactly one user message, equal to <text>.
+pane_file_holds() {
+  head -n 1 "$1" | jq -e --arg id "$W" --arg cwd "$T/pane" '.type == "session" and .id == $id and .cwd == $cwd' >/dev/null &&
+  jq -e -s --arg t "$2" '[.[] | select(.type == "message" and .message.role == "user")
+    | .message.content | if type == "string" then . else (map(select(.type == "text") | .text) | join("")) end]
+    | length == 1 and .[0] == $t' "$1" >/dev/null
+}
+
 # session_file <id> <folder name>: the session file with that id whose header names that folder.
 session_file() {
   for f in "$H/.pi/agent/sessions"/*/*.jsonl; do
@@ -103,8 +115,10 @@ session_file() {
 
 # 1. Untouched pane: launched, closed before any message; Pi writes no file.
 rec untouched-launch "$T/pane" exit_only --session-id "$U"
+N_AFTER_LAUNCH=$(count_files)
 rec untouched-restore-old "$T/pane" exit_only --session "$U"
 rec untouched-restore-new "$T/pane" exit_only --session-id "$U"
+N_AFTER_RESTORE=$(count_files)
 
 # 2. Used pane: one message and its reply, then restored.
 MSG=$USED_TEXT
@@ -129,26 +143,26 @@ ok() { [ "$(code "$1")" = 0 ] && has "$1" "Press ctrl+o to show full startup hel
 untouched_launch() { ok untouched-launch; }
 untouched_old() { [ "$(code untouched-restore-old)" = 1 ] && has untouched-restore-old "No session found matching '$U'"; }
 untouched_new() { ok untouched-restore-new && ! has untouched-restore-new "No session found"; }
-untouched_nofile() { ! session_file "$U" pane >/dev/null; }
+untouched_nofile() { [ "$N_AFTER_LAUNCH" = 0 ] && [ "$N_AFTER_RESTORE" = 0 ]; }
 used_reply() { ok used-launch && has used-launch "$REPLY"; }
 used_old() { ok used-restore-old && has used-restore-old "$USED_TEXT"; }
 used_new() { ok used-restore-new && has used-restore-new "$USED_TEXT"; }
 other_launch() { ok other-launch && has other-launch "$REPLY"; }
 other_new() { ok other-restore-new && has other-restore-new "$REPLY" && ! has other-restore-new "Fork this session" && ! has other-restore-new "$OLD_TEXT"; }
-other_newfile() { f=$(session_file "$W" pane) && grep -q -F "$NEW_TEXT" "$f" && ! grep -q -F "$OLD_TEXT" "$f"; }
+other_newfile() { f=$(session_file "$W" pane) && pane_file_holds "$f" "$NEW_TEXT"; }
 other_id() { ok other-id-alone && has other-id-alone "$NEW_TEXT" && ! has other-id-alone "$OLD_TEXT"; }
 other_path() { ok other-by-path && has other-by-path "$OLD_TEXT"; }
 other_kept() { [ "$(sha256sum "$OLDF" | cut -c1-64)" = "$OLDSUM" ]; }
 check "untouched: the launch starts" untouched_launch
 check "untouched: old args end the pane (exit 1, No session found matching the id)" untouched_old
 check "untouched: new args start the pane" untouched_new
-check "untouched: no session file was written" untouched_nofile
+check "untouched: no session file at all after the launch and after the restore" untouched_nofile
 check "used: the launch got the made-up reply" used_reply
 check "used: old args show the first message again" used_old
 check "used: new args show the first message again" used_new
 check "other folder: the first conversation got the made-up reply" other_launch
 check "other folder: new args ask nothing, show no old text, and the typed message got a reply" other_new
-check "other folder: the pane's new file has the id, the pane folder and only the new message" other_newfile
+check "other folder: the pane's new file has the id, the pane folder and exactly one user message, the new one" other_newfile
 check "other folder: after one message, the id alone opens the new one" other_id
 check "other folder: the old file opens by its path, with its old text" other_path
 check "other folder: the old file is unchanged" other_kept
