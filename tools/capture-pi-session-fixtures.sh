@@ -166,5 +166,9 @@ check "other folder: the pane's new file has the id, the pane folder and exactly
 check "other folder: after one message, the id alone opens the new one" other_id
 check "other folder: the old file opens by its path, with its old text" other_path
 check "other folder: the old file is unchanged" other_kept
+# Three messages were sent; each must have reached the made-up server, the only
+# model this HOME knows (any other model request would leave a reply missing).
+local_only() { [ "$(grep -c '^chat$' "$O/server.log")" = 3 ] && ! grep -q '^other$' "$O/server.log"; }
+check "model: exactly the three messages reached 127.0.0.1, and nothing else was asked" local_only
 cat "$S"
 [ "$FAILS" = 0 ]
