@@ -1254,6 +1254,43 @@ test("fixture live-regular-12040: the declared reader reads the editor empty aft
   assert.deepEqual(r, { state: "empty", text: "" });
 });
 
+test("fixture drafts-regular-12040: a long wrapping draft and a two-line draft read as typed, never empty, while on screen, and empty once Ctrl-C has cleared them", () => {
+  // A real Pi 1.11.0 capture: a made-up line typed without Enter that wraps
+  // over several rows, cleared with Ctrl-C; then two made-up lines joined by
+  // Ctrl-J (Pi's newline key), cleared with Ctrl-C; Ctrl-D exits.
+  // Daintree reads its terminal buffer whenever it asks, also in the middle of
+  // a synchronized update (ESC[?2026h ... ESC[?2026l), so this reads the screen
+  // at every escape-sequence boundary, not only where a frame ends.
+  const { raw, meta } = loadFixture("drafts-regular-12040");
+  const flat = (t) => t.replace(/\s+/g, " ").trim();
+  const reads = [];
+  for (let off = 0; off <= raw.length; off++) {
+    if (off < raw.length && raw[off] !== "\x1b") continue;
+    reads.push({ off, ...inputLineAt(raw, meta, off, piEditorRule) });
+  }
+  const show = (list) => JSON.stringify(list.map((r) => (r.state === "typed" ? `typed(${r.text.length})` : r.state)));
+  const checkDraft = (whole, label, after) => {
+    const full = reads.findIndex((r) => r.off > after && r.state === "typed" && whole(r.text));
+    assert.ok(full >= 0, `the whole ${label} reads as typed`);
+    // From the first typed reading of this draft to the whole draft, every reading is typed.
+    let first = full;
+    while (first > 0 && reads[first - 1].state === "typed") first--;
+    // Until Ctrl-C's redraw starts (the next synchronized update), the whole draft stays typed.
+    const clearStart = raw.indexOf("\x1b[?2026h", reads[full].off);
+    const clearEnd = raw.indexOf("\x1b[?2026l", clearStart);
+    assert.ok(clearStart > 0 && clearEnd > clearStart, `a redraw follows the ${label}`);
+    const shown = reads.filter((r) => r.off >= reads[first].off && r.off <= clearStart);
+    assert.ok(shown.every((r) => r.state === "typed"), `no empty reading while the ${label} is shown: ${show(shown)}`);
+    assert.ok(shown.filter((r) => r.off >= reads[full].off).every((r) => whole(r.text)), `the ${label} stays whole until the redraw: ${show(shown)}`);
+    // Once Ctrl-C's redraw has finished, the editor reads empty.
+    const settled = reads.find((r) => r.off >= clearEnd);
+    assert.equal(settled?.state, "empty", `empty once the ${label} is cleared`);
+    return clearEnd;
+  };
+  const afterLong = checkDraft((t) => flat(t) === meta.drafts.long && t.split("\n").length >= 3, "long draft over three or more rows", 0);
+  checkDraft((t) => t === meta.drafts.lines.join("\n"), "two-line draft", afterLong);
+});
+
 test("without the inputLine declaration the same screens read unknown", () => {
   const { raw, meta } = loadFixture("live-regular-12040");
   const m = meta.marks;
