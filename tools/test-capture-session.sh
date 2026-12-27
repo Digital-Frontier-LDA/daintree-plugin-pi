@@ -16,22 +16,25 @@ trap 'rm -rf "$X"' EXIT
 FAILS=0
 say() { echo "$1 $2"; [ "$1" = PASS ] || FAILS=$((FAILS + 1)); }
 
-# 1. A pi that hangs.
+# 1. A pi that hangs. The stub writes its own process id, so the test looks
+#    only at its own processes; the whole test is bounded by timeout(1).
+command -v pgrep >/dev/null || { echo "FAIL pgrep is missing"; exit 1; }
 mkdir -p "$X/hang"
-printf '#!/bin/sh\nexec sleep 7777\n' > "$X/hang/pi"
+printf '#!/bin/sh\necho $$ > %s/hang/pid\nexec sleep 7777\n' "$X" > "$X/hang/pi"
 chmod +x "$X/hang/pi"
-start=$(date +%s)
-if PI_BIN="$X/hang/pi" sh "$HERE/capture-pi-session-fixtures.sh" "$X/out-hang" > "$X/hang.log" 2>&1; then
-  say FAIL "a pi that never exits made the capture pass"
-else
-  say PASS "a pi that never exits fails the capture"
-fi
-took=$(( $(date +%s) - start ))
-if [ "$took" -lt 120 ]; then say PASS "it failed within the limit (${took}s)"; else say FAIL "it took ${took}s"; fi
+if PI_BIN="$X/hang/pi" timeout 90 sh "$HERE/capture-pi-session-fixtures.sh" "$X/out-hang" > "$X/hang.log" 2>&1; then RC=0; else RC=$?; fi
+returned=$(date +%s)
+if [ "$RC" = 1 ]; then say PASS "a pi that never exits fails the capture (exit 1)"; else say FAIL "the capture exited $RC, wanted 1"; fi
+if [ -s "$X/hang/pid" ]; then say PASS "the hung pi started"; else say FAIL "the hung pi never started"; fi
+started=$(stat -c %Y "$X/hang/pid" 2>/dev/null || echo 0)
+took=$((returned - started))
+if [ "$started" -gt 0 ] && [ "$took" -le 50 ]; then say PASS "the capture returned ${took}s after the pi started (limit 45 s + 5 s)"; else say FAIL "the capture returned ${took}s after the pi started"; fi
 if grep -q "did not exit within 45 s" "$X/hang.log"; then say PASS "the timeout is named"; else say FAIL "no timeout message"; fi
 sleep 2
-if pgrep -f "sleep 7777" >/dev/null; then say FAIL "the hung pi is still running"; pkill -f "sleep 7777" || true; else say PASS "the hung pi was ended"; fi
-if pgrep -f "out-hang/untouched-launch.raw" >/dev/null; then say FAIL "script(1) is still running"; else say PASS "script(1) was ended"; fi
+PID=$(cat "$X/hang/pid" 2>/dev/null || echo "")
+if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then say FAIL "the hung pi is still running"; kill "$PID" 2>/dev/null || true; else say PASS "the hung pi was ended"; fi
+if pgrep -f "$X/out-hang/" >/dev/null; then PG=0; else PG=$?; fi
+if [ "$PG" = 1 ]; then say PASS "script(1) was ended"; else say FAIL "script(1) still running or pgrep failed (status $PG)"; fi
 
 # 2. The checks, fed with screens that hold the right text and a wrong exit.
 S="$X/summary.txt"; O="$X/raw"; mkdir -p "$O"
