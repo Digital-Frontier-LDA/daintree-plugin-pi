@@ -11,8 +11,10 @@ const PENDING = ["unresolvedWork", "question", "approval", "queuedInput", "typed
 export function closeGate(f) {
   if (!f || typeof f.terminalId !== "string" || f.terminalId === "") return refuse("no-terminal-id");
   // Ownership: positive evidence for this exact id, from both sources.
-  // launched: [{ terminalId, incarnation }] recorded from this session's own
-  // agent.launch results; the pane's current incarnation must be that one.
+  // launched: [{ terminalId, incarnation, launchedAt, handbackRequested }]
+  // recorded from this session's own agent.launch results; the pane's current
+  // incarnation must be that one. sendsAfterLaunch counts this session's
+  // sends to the pane since the launch.
   const s = f.status ?? {};
   if (!Array.isArray(f.launched)) return refuse("not-own-launch");
   const mine = f.launched.find((l) => l && l.terminalId === f.terminalId);
@@ -23,7 +25,19 @@ export function closeGate(f) {
   const h = s.lastHandback;
   if (!h) return refuse("no-handback");
   if (h.report !== "done") return refuse("handback-not-done");
-  if (typeof f.lastSentToken !== "string" || f.lastSentToken === "" || h.submissionToken !== f.lastSentToken) return refuse("handback-not-latest");
+  if (h.submissionToken === undefined && f.lastSentToken === undefined) {
+    // A handback to the launch prompt: Daintree mints a submissionToken only
+    // for sends, so this one has none. It answers the latest assignment only
+    // when the launch prompt asked for it, nothing was sent after the launch,
+    // it was seen after the launch, and the status read is this pane's own.
+    if (mine.handbackRequested !== true) return refuse("launch-asked-no-handback");
+    if (!Number.isInteger(f.sendsAfterLaunch) || f.sendsAfterLaunch < 0) return refuse("sends-unknown");
+    if (f.sendsAfterLaunch !== 0) return refuse("send-after-launch");
+    if (!Number.isFinite(mine.launchedAt) || !Number.isFinite(h.observedAt) || h.observedAt <= mine.launchedAt) return refuse("handback-before-launch");
+    if (s.terminalId !== f.terminalId) return refuse("handback-other-pane");
+  } else if (typeof f.lastSentToken !== "string" || f.lastSentToken === "" || h.submissionToken !== f.lastSentToken) {
+    return refuse("handback-not-latest");
+  }
   if (s.agentState === "working") return refuse("working");
   if (s.agentState !== "waiting" && s.agentState !== "completed") return refuse("state-not-settled");
   const p = f.pending ?? {};

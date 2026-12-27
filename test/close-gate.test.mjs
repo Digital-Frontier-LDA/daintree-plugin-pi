@@ -32,7 +32,7 @@ const CASES = [
   ["no-handback", (f) => { delete f.status.lastHandback; }],
   ["handback-not-done", (f) => { f.status.lastHandback.report = "needs-you"; }],
   ["handback-not-latest", (f) => { f.status.lastHandback.submissionToken = "tok-1"; }],
-  ["handback-not-latest", (f) => { delete f.lastSentToken; delete f.status.lastHandback.submissionToken; }],
+  ["launch-asked-no-handback", (f) => { delete f.lastSentToken; delete f.status.lastHandback.submissionToken; }],
   ["handback-not-latest", (f) => { f.lastSentToken = ""; f.status.lastHandback.submissionToken = ""; }],
   ["working", (f) => { f.status.agentState = "working"; }],
   ["state-not-settled", (f) => { f.status.agentState = "idle"; }],
@@ -56,6 +56,52 @@ const CASES = [
 for (const [reason, mut] of CASES) {
   test("refuses: " + reason, () => {
     assert.deepEqual(refusal(mut), { close: false, reason });
+  });
+}
+
+// A handback to the launch prompt carries no submissionToken (Daintree mints
+// tokens only for sends). It counts only when the launch prompt itself asked
+// for it, nothing was sent after the launch, it was seen after the launch, and
+// it is this pane's own.
+const okLaunch = () => {
+  const f = ok();
+  delete f.lastSentToken;
+  f.sendsAfterLaunch = 0;
+  f.launched = [{ terminalId: ID, incarnation: 0, launchedAt: 1000, handbackRequested: true }];
+  f.status.terminalId = ID;
+  f.status.lastHandback = { report: "done", observedAt: 5000 };
+  return f;
+};
+const launchRefusal = (mut) => { const f = okLaunch(); mut(f); return closeGate(f); };
+
+test("a launch-prompt handback with no send after it closes", () => {
+  assert.deepEqual(closeGate(okLaunch()), { close: true, route: "terminal.closeOwned" });
+});
+
+const LAUNCH_CASES = [
+  // a send came after the launch
+  ["send-after-launch", (f) => { f.sendsAfterLaunch = 1; }],
+  ["handback-not-latest", (f) => { f.lastSentToken = "tok-1"; }],
+  ["sends-unknown", (f) => { delete f.sendsAfterLaunch; }],
+  ["sends-unknown", (f) => { f.sendsAfterLaunch = -1; }],
+  // the handback is older than the launch
+  ["handback-before-launch", (f) => { f.status.lastHandback.observedAt = 500; }],
+  ["handback-before-launch", (f) => { f.status.lastHandback.observedAt = 1000; }],
+  ["handback-before-launch", (f) => { delete f.status.lastHandback.observedAt; }],
+  ["handback-before-launch", (f) => { delete f.launched[0].launchedAt; }],
+  // another pane handed back
+  ["handback-other-pane", (f) => { f.status.terminalId = "pi-other"; }],
+  ["handback-other-pane", (f) => { delete f.status.terminalId; }],
+  // the launch prompt did not ask for a handback
+  ["launch-asked-no-handback", (f) => { f.launched[0].handbackRequested = false; }],
+  ["launch-asked-no-handback", (f) => { delete f.launched[0].handbackRequested; }],
+  // the rest of the rule still holds
+  ["handback-not-done", (f) => { f.status.lastHandback.report = "needs-you"; }],
+  ["working", (f) => { f.status.agentState = "working"; }],
+];
+for (const [reason, mut] of LAUNCH_CASES) {
+  test("launch handback refuses: " + reason, () => {
+    assert.deepEqual(launchRefusal(mut), { close: false, reason });
   });
 }
 
