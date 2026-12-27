@@ -56,6 +56,8 @@ started and Pi exited at once ("--session-id cannot be combined with
 --continue"). Resume a pane through Daintree, or open a known conversation by
 its id or file.
 
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Requirements
 
 - Daintree **≥ 0.55.0** (`engines.daintree`; an older Daintree still installs the plugin but warns when it loads it). Daintree 0.54 adds extra launch flags after the prompt, where Pi would read them as message text; 0.55 refuses that launch instead.
