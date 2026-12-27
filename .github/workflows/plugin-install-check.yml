@@ -1,0 +1,168 @@
+name: plugin-install-check
+
+# Use only reviewed repositories, refs and commands. The build runs before
+# its output can be verified. The report and logs are public.
+on:
+  workflow_dispatch:
+    inputs:
+      plugin_repo:
+        description: Public plugin repository (owner/repo)
+        type: string
+        required: true
+        default: Digital-Frontier-LDA/daintree-plugin-pi
+      plugin_ref:
+        description: Release tag (e.g. v0.5.0)
+        type: string
+        required: true
+      package_cmd:
+        description: Shell command to build one dist/*.dntr for $PLUGIN_REF
+        type: string
+        required: true
+        default: 'sh tools/package-release.sh "$PLUGIN_REF"'
+      expected_sha256:
+        description: Expected SHA-256 of the new package
+        type: string
+        required: true
+      previous_ref:
+        description: Earlier tag for upgrade and rollback (e.g. v0.4.0)
+        type: string
+        required: false
+      previous_sha256:
+        description: Expected SHA-256 of the previous package (required with previous_ref)
+        type: string
+        required: false
+      daintree_ref:
+        description: Daintree ref to test against
+        type: string
+        required: true
+        default: v0.55.0
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLUGIN_REF: ${{ inputs.plugin_ref }}
+      EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+      PREVIOUS_REF: ${{ inputs.previous_ref }}
+      PREVIOUS_SHA256: ${{ inputs.previous_sha256 }}
+    steps:
+      - name: Prepare temporary directories and check digest inputs
+        shell: bash
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/install-check.XXXXXXXX")
+          echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
+          mkdir "$root/home" "$root/tmp" "$root/userData" "$root/report"
+          touch "$root/report/summary.txt"
+          exec > "$root/report/setup.log" 2>&1
+          if [[ ! $EXPECTED_SHA256 =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "Expected a SHA-256 digest for plugin_ref"
+            exit 1
+          fi
+          if [[ -n $PREVIOUS_REF || -n $PREVIOUS_SHA256 ]]; then
+            if [[ -z $PREVIOUS_REF || ! $PREVIOUS_SHA256 =~ ^[[:xdigit:]]{64}$ ]]; then
+              echo "Supply previous_ref and a valid previous_sha256 together"
+              exit 1
+            fi
+          fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ inputs.plugin_repo }}
+          ref: refs/tags/${{ env.PLUGIN_REF }}
+          path: current
+          persist-credentials: false
+      - if: env.PREVIOUS_REF != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ inputs.plugin_repo }}
+          ref: refs/tags/${{ env.PREVIOUS_REF }}
+          path: previous
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: daintreehq/daintree
+          ref: ${{ inputs.daintree_ref }}
+          path: daintree
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: daintree/.nvmrc
+
+      - name: Build from tags and verify the exact archives to install
+        shell: bash
+        env:
+          PACKAGE_CMD: ${{ inputs.package_cmd }}
+        run: |
+          set -eu
+          shopt -s nullglob
+          build_package() (
+            cd "$1"
+            exec > "$CHECK_ROOT/report/$1.log" 2>&1
+            echo "Building $2"
+            git rev-parse HEAD
+            git show HEAD:plugin.json > "$CHECK_ROOT/$1.json"
+            env -i PATH="$PATH" HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT/tmp" \
+              PLUGIN_REF="$2" sh -ec "$PACKAGE_CMD"
+            files=(dist/*.dntr)
+            if [[ ${#files[@]} != 1 || ! -f ${files[0]} || -L ${files[0]} ]]; then
+              echo "Expected exactly one regular dist/*.dntr"
+              exit 1
+            fi
+            archive="$CHECK_ROOT/$1.dntr"
+            cp -f -- "${files[0]}" "$archive"
+            actual=$(sha256sum < "$archive")
+            echo "SHA-256: ${actual%% *}"
+            if [[ ${actual%% *} != "${3,,}" ]]; then
+              echo "SHA-256 mismatch for $2"
+              exit 1
+            fi
+          )
+          build_package current "$PLUGIN_REF" "$EXPECTED_SHA256"
+          if [[ -n $PREVIOUS_REF ]]; then
+            build_package previous "$PREVIOUS_REF" "$PREVIOUS_SHA256"
+          fi
+
+      - name: Run Daintree's installer with its own Vitest
+        shell: bash
+        run: |
+          set -eu
+          export HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT/tmp"
+          export DAINTREE_USER_DATA="$CHECK_ROOT/userData"
+          mv -f daintree "$CHECK_ROOT/daintree"
+          cd "$CHECK_ROOT/daintree"
+          git rev-parse HEAD >> "$CHECK_ROOT/report/setup.log"
+          npm ci --ignore-scripts --no-audit --no-fund > "$CHECK_ROOT/report/npm.log" 2>&1
+          driver=electron/services/__tests__/daintree-install-check.test.ts
+          cp -f "$GITHUB_WORKSPACE/check/tools/daintree-install-check.ts" "$driver"
+          ./node_modules/.bin/vitest run "$driver" --reporter=verbose > "$CHECK_ROOT/report/vitest.log" 2>&1
+
+      - name: Count missing results as failures, including setup errors
+        if: always()
+        shell: bash
+        run: |
+          summary="$CHECK_ROOT/report/summary.txt"
+          cases=(fresh refuse-missing-version)
+          if [[ -n $PREVIOUS_REF ]]; then cases+=(upgrade rollback); fi
+          for name in "${cases[@]}"; do
+            if ! grep -Eq "^(PASS|FAIL) $name$" "$summary"; then
+              echo "FAIL $name (incomplete)" >> "$summary"
+            fi
+          done
+          cat "$summary"
+          if grep -q '^FAIL ' "$summary"; then exit 1; fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: plugin-install-check
+          path: ${{ env.CHECK_ROOT }}/report
+          retention-days: 7
+          if-no-files-found: error
