@@ -42,7 +42,11 @@ PB=$(dirname "$PI")
 
 # PI_NO_ENTER=1: Enter is never pressed. The draft "hi" is cleared with Ctrl-C
 # instead of submitted, and Ctrl-D on the empty editor exits instead of /quit.
-if [ "${PI_NO_ENTER:-0}" = 1 ]; then SUBMIT='hi\003'; QUIT='\004'; else SUBMIT='hi\r'; QUIT='/quit\r'; fi
+if [ "${PI_NO_ENTER:-0}" = 1 ]; then
+  SUBMIT="hi$(printf '\003')"; QUIT=$(printf '\004')
+else
+  SUBMIT="hi$(printf '\r')"; QUIT="/quit$(printf '\r')"
+fi
 
 # macOS script(1) takes the file then the command; util-linux takes -c.
 CMD="stty cols $C rows $R 2>/dev/null; exec pi --tui-mode $M"
@@ -50,8 +54,8 @@ if [ "$(uname)" = Darwin ]; then set -- script -q "$T/out.raw" sh -c "$CMD"; els
 
 cd "$T/cwd"
 { sleep 12; printf 'hi';        sleep 5; printf '\003'; \
-  sleep 5; printf '\033';       sleep 5; printf "$SUBMIT"; \
-  sleep 6; printf '\033';       sleep 5; printf "$QUIT"; \
+  sleep 5; printf '\033';       sleep 5; printf '%s' "$SUBMIT"; \
+  sleep 6; printf '\033';       sleep 5; printf '%s' "$QUIT"; \
   sleep 5; } \
 | env -i HOME="$T" \
     PATH="$PB:$NB:/usr/bin:/bin:/usr/local/bin" \
