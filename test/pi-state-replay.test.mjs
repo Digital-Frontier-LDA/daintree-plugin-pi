@@ -42,6 +42,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { trustedPattern } from "./trusted-pattern.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIX = path.join(HERE, "..", "fixtures", "pi");
@@ -108,9 +109,11 @@ function compilePatterns(patterns) {
   const compiled = [];
   for (const pattern of patterns) {
     try {
-      compiled.push(new RegExp(pattern, "im"));
-    } catch {
-      // Daintree warns (DAINTREE_VERBOSE) and drops invalid patterns.
+      compiled.push(trustedPattern(pattern, "im"));
+    } catch (err) {
+      // trustedPattern's own refusals fail the test; Daintree warns
+      // (DAINTREE_VERBOSE) and drops only invalid pattern syntax.
+      if (!(err instanceof SyntaxError)) throw err;
     }
   }
   return compiled;
@@ -256,8 +259,9 @@ function daintreeSessionIdMatcher(patternSource) {
   if (!patternSource) return null;
   let pattern;
   try {
-    pattern = new RegExp(patternSource, "gd");
-  } catch {
+    pattern = trustedPattern(patternSource, "gd");
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
     return null;
   }
   return (raw) => {
@@ -509,7 +513,7 @@ function loadFixture(name) {
 // this shape.
 function phraseMatches(text, phrase) {
   const words = phrase.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(words.join("\\s+"), "im");
+  const re = trustedPattern(words.join("\\s+"), "im");
   return re.test(text);
 }
 
@@ -598,7 +602,7 @@ for (const name of FIXTURES) {
     const bootRaw = stripAnsi(raw.slice(0, meta.marks.composerEcho));
     assert.ok(
       det.bootCompletePatterns.some((p) => {
-        const re = new RegExp(p, "im");
+        const re = trustedPattern(p, "im");
         re.lastIndex = 0;
         return re.test(bootRaw);
       }),
@@ -615,7 +619,7 @@ for (const name of FIXTURES) {
     // the longest is 59 columns, inside every capture width.
     const bootRaw = stripAnsi(raw.slice(0, meta.marks.composerEcho));
     for (const p of det.bootCompletePatterns) {
-      const re = new RegExp(p, "im");
+      const re = trustedPattern(p, "im");
       assert.ok(re.test(bootRaw), `bootCompletePattern ${JSON.stringify(p)} alone matches the raw startup stream`);
     }
   });
@@ -788,7 +792,7 @@ for (const name of LIVE_FIXTURES) {
     // startup stream (no wrap inside either phrase).
     const bootRaw = stripAnsi(raw.slice(0, meta.marks.composerEcho));
     for (const p of det.bootCompletePatterns) {
-      const re = new RegExp(p, "im");
+      const re = trustedPattern(p, "im");
       assert.ok(re.test(bootRaw), `bootCompletePattern ${JSON.stringify(p)} alone matches the raw startup stream`);
     }
   });
@@ -1184,7 +1188,7 @@ function inputLineRule(inputLine) {
 // when the box is one row opening with the cursor, unknown otherwise.
 function readInputLine(term, rule) {
   if (rule === undefined) return { state: "unknown", text: "" };
-  const border = new RegExp(rule.borderPattern, "u");
+  const border = trustedPattern(rule.borderPattern, "u");
   const lines = term.lines();
   const cells = term.cells();
   const blankCell = (c) => c.char.trim() === "";
