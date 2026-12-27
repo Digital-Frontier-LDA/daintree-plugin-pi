@@ -89,7 +89,10 @@ pi --session <session-id>
     panel it doesn't own when confirmations are off.
   - *Finished:* `terminal.getStatus` shows a saved `lastHandback` with
     `report: "done"` whose `submissionToken` matches the latest assignment you
-    sent or queued to that pane; the agent isn't working; nothing is pending (no
+    sent or queued to that pane. A handback to the launch prompt has no
+    `submissionToken`; it counts only when that prompt asked for a handback, you
+    sent nothing to the pane after the launch, its `observedAt` is later than
+    the launch, and the status read is this pane's own. The agent isn't working; nothing is pending (no
     unresolved work, question, approval, queued or typed input, Decisions item or
     Driver claim); and two screen reads at least two seconds apart both show the rows between the two lowest rules blank and
     are otherwise unchanged.
