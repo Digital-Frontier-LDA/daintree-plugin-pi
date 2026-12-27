@@ -117,7 +117,7 @@ path, or temp suffix in any `.raw`):
 ## NOT RUN (deliberately; reported as node:test skips, never passed)
 
 - **Daintree runtime replay** (real `AgentPatternDetector`/`ActivityMonitor`
-  + `@xterm/headless` grid, the df-agent-tooling `replay.mts` harness): needs
+  + `@xterm/headless` grid): needs
   a Daintree checkout with node_modules; the visible-rows path here uses the
   documented minimal PTY grid emulator.
 - **The default-session-dir hint form**: both live captures pinned an

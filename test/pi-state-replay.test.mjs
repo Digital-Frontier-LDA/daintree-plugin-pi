@@ -1093,8 +1093,7 @@ test("NOT RUN: Daintree runtime replay (ActivityMonitor, @xterm/headless grid)",
   skip:
     "NOT RUN: replaying the fixtures through Daintree's own AgentPatternDetector/" +
     "ActivityMonitor and @xterm/headless rendering needs a Daintree checkout " +
-    `with node_modules (this host pins ${DTAINTREE_PIN}; the df-agent-tooling ` +
-    "daintree-agents-plugin scripts/replay.mts is that harness). This suite " +
+    `with node_modules (this suite was written against ${DTAINTREE_PIN}). This suite ` +
     "validates the ported rules only; the grid path above uses a " +
     "minimal PTY emulator, not @xterm/headless.",
 });
