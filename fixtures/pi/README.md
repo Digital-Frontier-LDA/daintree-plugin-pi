@@ -119,6 +119,46 @@ screen every reading is typed, never empty, and once Ctrl-C's redraw has
 finished the editor reads empty. During that redraw the readings pass
 through shorter typed text and empty.
 
+## Round 4: Pi 1.12.0 next to a Pi 1.11.0 control, on Linux (0 model calls)
+
+`linux-1120-*` (Pi 1.12.0) and `linux-1110-*` (Pi 1.11.0, the control) were
+captured in one run of `.github/workflows/pi-capture.yml`, started by hand, on a
+GitHub-hosted `ubuntu-latest` runner: each version installed from the npm
+registry by exact version with `--ignore-scripts` after an integrity check,
+a throwaway HOME, no credentials, made-up text, and Enter never pressed
+(`PI_NO_ENTER=1`). Each version has three captures at 120×40:
+
+| Fixture | Input |
+|---|---|
+| `linux-<v>-regular-12040` | `hi`, Ctrl-C; Esc; `hi` with Ctrl-C in one write; Esc; Ctrl-D |
+| `linux-<v>-fullscreen-12040` | the same, in `--tui-mode fullscreen` |
+| `linux-<v>-drafts-regular-12040` | the Round 3 drafts: the long wrapping line, Ctrl-C; two lines joined by Ctrl-J, Ctrl-C; Ctrl-D |
+
+Differences from the macOS fixtures, so a result is read against the right
+baseline:
+
+- **System:** Linux and util-linux `script(1)`, not macOS. The control
+  capture of 1.11.0 in the same run tells a difference that comes from the
+  version apart from one that comes from the system.
+- **No submit:** nothing is sent, so there is no provider error and no
+  `errorStart` or `quitTitle` mark. The one mark, `idle`, is the end of the
+  first frame that shows the whole startup help, before any key is typed. Pi
+  draws an empty editor and the context row first, then the startup help.
+- **The second `hi`** arrives in the same write as its Ctrl-C, so Pi may never
+  draw it; the tests require one empty → `hi` → empty cycle.
+- **Paths:** Pi's own docs path in the startup warning is the runner's install
+  folder (`/home/runner/work/_temp/pi-<v>/prefix/...`), not a home folder.
+- **Cleaning:** only util-linux `script(1)`'s own header and footer lines were
+  removed; nothing else needed redacting.
+
+The tests run the same checks on both versions: the version banner, every
+`bootCompletePattern` on the startup stream and a booted rendered screen,
+`promptPatterns` and `detectPrompt` on the idle context row, no working
+state at any chunk boundary or on the rendered screens, no completion, and
+the `pi-editor` reader: empty, then `hi`, then empty; and both drafts read as
+typed at every escape-sequence boundary while on screen, and empty once
+cleared.
+
 ## Redactions
 
 Rounds 1 and 3: throwaway HOME path → `/tmp/pi-fx-home`; `/Users/<username>` →

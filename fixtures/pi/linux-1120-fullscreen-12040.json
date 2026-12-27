@@ -1,0 +1,19 @@
+{
+  "piVersion": "1.12.0",
+  "platform": "linux",
+  "capturedBy": ".github/workflows/pi-capture.yml (started by hand), util-linux script(1) on a GitHub-hosted ubuntu-latest runner",
+  "capture": "fullscreen-120x40",
+  "terminal": {
+    "cols": 120,
+    "rows": 40
+  },
+  "displayMode": "fullscreen",
+  "modelCalls": 0,
+  "enterPressed": false,
+  "input": "hi, Ctrl-C; Esc; hi, Ctrl-C; Esc; Ctrl-D",
+  "redaction": "none needed: the util-linux script(1) header and footer lines were removed; the stream holds Pi screens, the runner install path of Pi docs and made-up text only",
+  "marks": {
+    "idle": 2803
+  },
+  "marksNote": "idle: the end of the first frame that shows the whole startup help (after \"Pi can explain ...\"), before any key is typed"
+}

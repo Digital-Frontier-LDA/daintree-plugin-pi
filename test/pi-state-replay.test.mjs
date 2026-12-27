@@ -1299,3 +1299,113 @@ test("without the inputLine declaration the same screens read unknown", () => {
   assert.equal(r.state, "unknown");
 });
 
+// ---------------------------------------------------------------------------
+// Round 4: Pi 1.12.0 next to a Pi 1.11.0 control, both captured in one run of
+// the hand-started pi-capture workflow on a GitHub-hosted Linux runner
+// (util-linux script(1)). No credentials, made-up text, Enter never pressed,
+// so no turn ever starts: these check boot, prompt, no false working state,
+// and the pi-editor reader, on both versions under the same system.
+// ---------------------------------------------------------------------------
+const LINUX_FIXTURES = ["1120", "1110"].flatMap((v) =>
+  ["regular", "fullscreen", "drafts-regular"].map((k) => `linux-${v}-${k}-12040`)
+);
+
+// Readings of the pi-editor reader at every escape-sequence boundary.
+function readerReadings(raw, meta) {
+  const reads = [];
+  for (let off = 0; off <= raw.length; off++) {
+    if (off < raw.length && raw[off] !== "\x1b") continue;
+    reads.push({ off, ...inputLineAt(raw, meta, off, piEditorRule) });
+  }
+  return reads;
+}
+
+for (const name of LINUX_FIXTURES) {
+  const { raw, meta } = loadFixture(name);
+  const idle = meta.marks.idle;
+
+  test(`fixture ${name}: metadata and content are sound`, () => {
+    assert.ok(["1.12.0", "1.11.0"].includes(meta.piVersion));
+    assert.equal(meta.platform, "linux");
+    assert.deepEqual(meta.terminal, { cols: 120, rows: 40 });
+    assert.equal(meta.modelCalls, 0);
+    assert.equal(meta.enterPressed, false);
+    assert.ok(stripAnsi(raw).includes(`v${meta.piVersion}`), "the version banner is in the stream");
+    assert.ok(!raw.includes("/Users/"), "no macOS home path");
+    assert.ok(!/Script (started|done) on/.test(raw), "the script(1) header and footer are removed");
+    assert.ok(idle > 0 && idle < raw.length);
+    assert.ok(!phraseMatches(stripAnsi(raw), "No API key found"), "nothing was submitted");
+  });
+
+  test(`fixture ${name}: every bootCompletePattern matches the real startup`, () => {
+    const bootRaw = stripAnsi(raw.slice(0, idle));
+    for (const p of det.bootCompletePatterns) {
+      assert.ok(trustedPattern(p, "im").test(bootRaw), `bootCompletePattern ${JSON.stringify(p)} matches the raw startup stream`);
+    }
+    assert.ok(isBootComplete(screenAt(raw, meta, idle).lines, det), "boot complete on the rendered startup screen");
+  });
+
+  test(`fixture ${name}: promptPatterns match the rendered idle context row, and detectPrompt reads a prompt`, () => {
+    const rows = screenAt(raw, meta, idle).lines;
+    const promptPatterns = compilePatterns(det.promptPatterns);
+    assert.ok(rows.some((line) => promptPatterns.some((re) => { re.lastIndex = 0; return re.test(line); })), "promptPatterns match the idle screen");
+    const contextRow = rows.findIndex((l) => /^\s*\d+(?:\.\d+)?%\/\S+/.test(stripAnsi(l)));
+    assert.ok(contextRow >= 0, "the idle screen holds the 'N%/…' context row");
+    assert.equal(detectPrompt(rows.slice(0, contextRow + 1), det, null).isPrompt, true);
+  });
+
+  test(`fixture ${name}: no working state at any chunk boundary or on the rendered screens, and no completion`, () => {
+    const boundaries = new Set([idle, raw.length]);
+    for (let off = 512; off < raw.length; off += 512) boundaries.add(off);
+    for (let off = raw.indexOf("\n"); off !== -1; off = raw.indexOf("\n", off + 1)) boundaries.add(off + 1);
+    for (const b of [...boundaries].sort((x, y) => x - y)) {
+      const result = detectWorking(raw.slice(0, b), det);
+      assert.equal(result.isWorking, false, `false working state at byte ${b}: ${JSON.stringify(result)}`);
+    }
+    for (const at of [idle, raw.length]) {
+      assert.equal(detectWorkingFromLines(screenAt(raw, meta, at).lines, det).matchTier, "none");
+    }
+    for (const line of raw.split("\n")) assert.equal(detectCompletion([line], det).isCompletion, false);
+  });
+}
+
+for (const v of ["1120", "1110"]) {
+  test(`fixture linux-${v}-regular-12040: the reader reads empty, then typed 'hi', then empty once Ctrl-C clears it`, () => {
+    // The second "hi" arrives in one write with its Ctrl-C (Enter is never
+    // pressed in this capture), so Pi may never draw it; one cycle is required.
+    const { raw, meta } = loadFixture(`linux-${v}-regular-12040`);
+    const seen = [];
+    for (const r of readerReadings(raw, meta)) {
+      const label = r.state === "typed" ? `typed:${r.text}` : r.state;
+      if (r.state !== "unknown" && seen[seen.length - 1] !== label) seen.push(label);
+    }
+    // Typing redraws can pass through partial text ("h"); none may read empty while "hi" is shown.
+    const compact = seen.filter((x) => x === "empty" || x === "typed:hi");
+    const collapsed = compact.filter((x, i) => i === 0 || compact[i - 1] !== x);
+    assert.deepEqual(collapsed.slice(0, 3), ["empty", "typed:hi", "empty"], `readings: ${JSON.stringify(seen)}`);
+    assert.ok(seen.every((x) => x === "empty" || x.startsWith("typed:")), `readings: ${JSON.stringify(seen)}`);
+  });
+
+  test(`fixture linux-${v}-drafts-regular-12040: a long wrapping draft and a two-line draft read as typed, never empty, while on screen`, () => {
+    const { raw, meta } = loadFixture(`linux-${v}-drafts-regular-12040`);
+    const flat = (t) => t.replace(/\s+/g, " ").trim();
+    const reads = readerReadings(raw, meta);
+    const show = (list) => JSON.stringify(list.map((r) => (r.state === "typed" ? `typed(${r.text.length})` : r.state)));
+    const checkDraft = (whole, label, after) => {
+      const full = reads.findIndex((r) => r.off > after && r.state === "typed" && whole(r.text));
+      assert.ok(full >= 0, `the whole ${label} reads as typed`);
+      let first = full;
+      while (first > 0 && reads[first - 1].state === "typed") first--;
+      const clearStart = raw.indexOf("\x1b[?2026h", reads[full].off);
+      const clearEnd = raw.indexOf("\x1b[?2026l", clearStart);
+      assert.ok(clearStart > 0 && clearEnd > clearStart, `a redraw follows the ${label}`);
+      const shown = reads.filter((r) => r.off >= reads[first].off && r.off <= clearStart);
+      assert.ok(shown.every((r) => r.state === "typed"), `no empty reading while the ${label} is shown: ${show(shown)}`);
+      assert.ok(shown.filter((r) => r.off >= reads[full].off).every((r) => whole(r.text)), `the ${label} stays whole until the redraw: ${show(shown)}`);
+      assert.equal(reads.find((r) => r.off >= clearEnd)?.state, "empty", `empty once the ${label} is cleared`);
+      return clearEnd;
+    };
+    const afterLong = checkDraft((t) => flat(t) === meta.drafts.long && t.split("\n").length >= 3, "long draft over three or more rows", 0);
+    checkDraft((t) => t === meta.drafts.lines.join("\n"), "two-line draft", afterLong);
+  });
+}

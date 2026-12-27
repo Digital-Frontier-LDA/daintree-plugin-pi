@@ -1,0 +1,26 @@
+{
+  "piVersion": "1.12.0",
+  "platform": "linux",
+  "capturedBy": ".github/workflows/pi-capture.yml (started by hand), util-linux script(1) on a GitHub-hosted ubuntu-latest runner",
+  "capture": "drafts-regular-120x40",
+  "terminal": {
+    "cols": 120,
+    "rows": 40
+  },
+  "displayMode": "regular",
+  "modelCalls": 0,
+  "enterPressed": false,
+  "input": "long made-up draft, Ctrl-C; two made-up lines joined by Ctrl-J, Ctrl-C; Ctrl-D",
+  "redaction": "none needed: the util-linux script(1) header and footer lines were removed; the stream holds Pi screens, the runner install path of Pi docs and made-up text only",
+  "marks": {
+    "idle": 2618
+  },
+  "drafts": {
+    "long": "This is a made up draft that nobody will send, written only to see how the editor wraps a long line across several rows of the screen, so it keeps going with plain words about weather, gardens, quiet trains, paper maps and tea for well over three hundred characters before it stops here",
+    "lines": [
+      "first line of a made up note",
+      "second line of the same note, still not sent"
+    ]
+  },
+  "marksNote": "idle: the end of the first frame that shows the whole startup help (after \"Pi can explain ...\"), before any key is typed"
+}
