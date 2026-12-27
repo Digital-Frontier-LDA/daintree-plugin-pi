@@ -17,12 +17,41 @@ promotion, initial-prompt forms, and launch-assigned session ids.
 | `packages.npm` / `nativePaths` | Found even when `pi` isn't on Daintree's inherited PATH: npm-global `@earendil-works/pi-coding-agent`, and the `pi.dev` installer location `~/.pi/agent/bin/pi` (`%USERPROFILE%\.pi\agent\bin\pi` on Windows). |
 | `executableNames` | Typing `pi` in a plain terminal pane promotes it to the Pi agent (name, icon, detection states), like built-ins. |
 | `detection` | Working (Braille-spinner `Working`/`Retrying`/`Compacting`/`Summarizing` line), boot-complete (startup help lines), ready/waiting (context-usage footer `0.0%/262k`), completed (post-turn usage footer `↑n ↓m … $cost`). Patterns are checked against real Pi 1.11.0 terminal captures in `fixtures/pi/` (`test/pi-state-replay.test.mjs`). |
-| `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch (`--session-id <id>`), teardown scrapes `pi --session <id>` from the `/quit` output as a fallback, and `--continue` reopens the latest session when no id exists. |
+| `resume` | Panes reopen their own conversation after restart/crash: Daintree mints an id at launch and restores the pane with the same `--session-id <id>`, which opens the pane folder's session with that id or creates it. A pane nobody typed in therefore comes back as an empty conversation instead of failing to start (Pi writes no session file before the first message). `--continue` reopens the latest session only for panes saved without an id. See [Pane restore](#pane-restore). |
 | `initialPromptForm` | A launch with an initial message passes it as pi's positional prompt (`pi -- "…"`) interactively, or via `pi --print -- "…"` headless (marked *exits-after-reply*). The `--` ends option parsing, so a prompt that starts with `-` still arrives as text. Daintree 0.55 refuses a launch that has both a prompt and extra launch flags, because it adds those flags after the prompt. |
 | `inputLine` → `pi-editor` | Daintree reads Pi's editor, the rows between its two lowest rules, with the reader Daintree 0.55 ships for Pi, so a pane can report its input line as empty instead of always `unknown`. Daintree reads an empty editor from Pi's drawn cursor at the default `editorPaddingX` 0; at another padding a blank editor reads `unknown`, and with `showHardwareCursor` Pi draws no cursor, so every editor, blank or typed, reads `unknown`. |
 | `supportsContextInjection` | Daintree's copy-tree context injection targets Pi. |
 | `iconId` | Ships pi.dev's logo (`icons/pi.svg`); Daintree renders it as a mask tinted with the agent colour `#F09082`. |
 | `contributes.skills` → `operating-pi` | Teaches the other agents in your terminals how to drive pi from the shell (`pi -p`, sessions, models, MCP). |
+
+## Pane restore
+
+Daintree restores every Pi pane with the id it assigned at launch,
+`pi --session-id <id>`. Pi looks for that id only in the pane folder's own
+sessions:
+
+- **A pane nobody typed in** comes back as a new, empty conversation under the
+  same id. Before 0.5.0 such a pane failed to start on restore ("No session
+  found").
+- **A pane that was used** reopens its own conversation, as before.
+- **A pane whose conversation is stored under another folder** (for example
+  after the worktree moved) also comes back **empty**. Your conversation is not
+  lost: its file is untouched in Pi's session folder. Open it by its file; the
+  id alone stops finding it as soon as one message is typed in the new empty
+  conversation, because the empty one then has a file with the same id.
+  1. Find the file by the pane's session id (shown by `/session` in Pi):
+     `grep -l '<id>' ~/.pi/agent/sessions/*/*.jsonl`
+     (or the folder you set with `--session-dir`,
+     `PI_CODING_AGENT_SESSION_DIR` or `sessionDir`). Of two files, the old
+     conversation is the one whose first line names the old folder as `cwd`.
+  2. Open it: `pi --session <path to that .jsonl file>`.
+
+**`--continue` in your own launch flags is refused.** Because restore and
+launch use the same `--session-id`, Daintree refuses a Pi launch whose own
+flags add `--continue`, with a message that says why. Before 0.5.0 that launch
+started and Pi exited at once ("--session-id cannot be combined with
+--continue"). Resume a pane through Daintree, or open a known conversation by
+its id or file.
 
 ## Requirements
 

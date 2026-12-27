@@ -39,7 +39,7 @@
         },
         "resume": {
           "kind": "session-id",
-          "args": ["--session", "{sessionId}"],
+          "args": ["--session-id", "{sessionId}"],
           "assignSessionIdArgs": ["--session-id", "{sessionId}"],
           "quitCommand": "/quit",
           "sessionIdPattern": "pi(?: --session-dir (?:'[^']*'|\\S+))? --session (\\S+)",

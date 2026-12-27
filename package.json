@@ -14,7 +14,7 @@
     "validate:known": "bash tools/validate-known.sh",
     "test:pi-state": "node --test test/pi-state-replay.test.mjs",
     "test:prompt-form": "node --test test/prompt-form.test.mjs",
-    "test": "node --test test/worker-guard.test.mjs test/pi-state-replay.test.mjs test/prompt-form.test.mjs test/close-gate.test.mjs test/detection.test.mjs",
+    "test": "node --test test/worker-guard.test.mjs test/pi-state-replay.test.mjs test/prompt-form.test.mjs test/close-gate.test.mjs test/detection.test.mjs test/session-resume.test.mjs",
     "package:release": "sh tools/package-release.sh"
   },
   "overrides": {
