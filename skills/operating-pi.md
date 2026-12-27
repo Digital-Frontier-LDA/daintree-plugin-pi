@@ -53,7 +53,8 @@ pi --session <session-id>
 - Daintree restores a Pi pane with `--session-id <id>`. A pane nobody typed in, or
   one whose conversation is stored under another folder, comes back as an empty
   conversation. The old conversation's file is untouched: find it with
-  `grep -l '<id>' ~/.pi/agent/sessions/*/*.jsonl` (the one whose first line names
+  `grep -l '"type":"session".*"id":"<id>"' ~/.pi/agent/sessions/*/*.jsonl` (a custom
+  session folder is flat: `<folder>/*.jsonl`; take the file whose first line names
   the old folder as `cwd`) and open it with `pi --session <path>`. Do not rely on
   `pi --session <id>`: once one message is typed in the empty conversation, the id
   opens that one instead.

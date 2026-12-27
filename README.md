@@ -39,12 +39,15 @@ sessions:
   lost: its file is untouched in Pi's session folder. Open it by its file; the
   id alone stops finding it as soon as one message is typed in the new empty
   conversation, because the empty one then has a file with the same id.
-  1. Find the file by the pane's session id (shown by `/session` in Pi):
-     `grep -l '<id>' ~/.pi/agent/sessions/*/*.jsonl`
-     (or the folder you set with `--session-dir`,
-     `PI_CODING_AGENT_SESSION_DIR` or `sessionDir`). Of two files, the old
+  1. Find the file by the pane's session id (shown by `/session` in Pi). Only
+     a session's first line has `"type":"session"` with its id:
+     `grep -l '"type":"session".*"id":"<id>"' ~/.pi/agent/sessions/*/*.jsonl`
+     (with `--session-dir`, `PI_CODING_AGENT_SESSION_DIR` or `sessionDir`,
+     search `<that folder>/*.jsonl` instead). Of two files, the old
      conversation is the one whose first line names the old folder as `cwd`.
-  2. Open it: `pi --session <path to that .jsonl file>`.
+  2. Open it: `pi --session <path to that .jsonl file>`. Pi reopens it in
+     its own folder; if that folder no longer exists, Pi asks whether to
+     continue in the current folder.
 
 **`--continue` in your own launch flags is refused.** Because restore and
 launch use the same `--session-id`, Daintree refuses a Pi launch whose own
