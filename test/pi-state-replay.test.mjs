@@ -110,8 +110,10 @@ function compilePatterns(patterns) {
   for (const pattern of patterns) {
     try {
       compiled.push(trustedPattern(pattern, "im"));
-    } catch {
-      // Daintree warns (DAINTREE_VERBOSE) and drops invalid patterns.
+    } catch (err) {
+      // trustedPattern's own refusals fail the test; Daintree warns
+      // (DAINTREE_VERBOSE) and drops only invalid pattern syntax.
+      if (!(err instanceof SyntaxError)) throw err;
     }
   }
   return compiled;
@@ -258,7 +260,8 @@ function daintreeSessionIdMatcher(patternSource) {
   let pattern;
   try {
     pattern = trustedPattern(patternSource, "gd");
-  } catch {
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
     return null;
   }
   return (raw) => {

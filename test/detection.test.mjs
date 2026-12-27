@@ -88,4 +88,5 @@ test("trustedPattern refuses a pattern that is too long or not a string", async 
   assert.throws(() => trustedPattern("a".repeat(MAX_PATTERN_LENGTH + 1)), RangeError);
   assert.throws(() => trustedPattern(undefined), TypeError);
   assert.equal(trustedPattern("a".repeat(MAX_PATTERN_LENGTH)).source.length, MAX_PATTERN_LENGTH);
+  assert.throws(() => trustedPattern("("), SyntaxError, "invalid syntax stays a SyntaxError, the only error the replay test drops");
 });
