@@ -101,12 +101,11 @@ Pi is already available on npm as `@earendil-works/pi-coding-agent`. The plugin 
 
 ## Known limits (plugin tier, by design)
 
-- **No launch-time MCP injection.** Daintree's per-launch MCP formats
-  (`launchMcp`) exist for the built-in CLIs only; none fits pi's config model, so a
-  Pi pane does not automatically receive Daintree's orchestration server or plugin
-  MCP endpoints. If you want them, add Daintree's MCP endpoint to pi yourself
-  (`pi mcp add …` — user-level `~/.pi/agent/mcp.json`) with whatever URL/bearer your
-  Daintree exposes.
+- **Manual MCP setup.** Daintree 0.55 can add its MCP servers for one launch
+  through a Pi extension (`pi-mcp-extension`). This plugin doesn't yet declare
+  that `launchMcp` format. Until then, add Daintree's endpoint yourself with
+  `pi mcp add …` (user-level `~/.pi/agent/mcp.json`) using Daintree's URL and
+  bearer token.
 - **No `permissionBypassArgs`.** Pi deliberately does not prompt per tool call
   (see pi's security docs), so there is nothing to bypass; Pi is simply skipped by
   Daintree's *Skip permission prompts* switch.
